@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Solid Frames Core
  * Description: Globale Sicherheits- und Performance-Standards (MU-Plugin).
- * Version: 1.0.11
+ * Version: 1.1.0
  * Author: Solid Frames
  */
 
@@ -50,6 +50,50 @@ add_filter( 'rest_endpoints', function( $endpoints ) {
 	}
 	return $endpoints;
 });
+
+// REST-Index (/wp-json/) und Namespace-Listen (/wp-json/<namespace>) verraten alle
+// Plugins samt Routen. Fuer Gaeste gesperrt; die eigentlichen Routen (burst/v1/track,
+// bricks/v1/..., Formulare) bleiben unberuehrt, sie nutzen den Index nicht.
+// MCP: DELETE (Session-Ende) wird nicht gebraucht und mit 405 abgewiesen.
+add_filter( 'rest_pre_dispatch', function( $result, $server, $request ) {
+	$route = '/' . trim( $request->get_route(), '/' );
+
+	if ( 'DELETE' === $request->get_method() && ( '/mcp' === $route || 0 === strpos( $route, '/mcp/' ) ) ) {
+		return new WP_Error( 'sf_rest_method_not_allowed', 'Methode nicht erlaubt.', [ 'status' => 405 ] );
+	}
+
+	if ( ! is_user_logged_in() ) {
+		$namespaces = array_map( function( $ns ) { return '/' . $ns; }, $server->get_namespaces() );
+		if ( '/' === $route || in_array( $route, $namespaces, true ) ) {
+			return new WP_Error( 'rest_forbidden', 'Nicht erlaubt.', [ 'status' => rest_authorization_required_code() ] );
+		}
+	}
+	return $result;
+}, 10, 3 );
+
+// Fingerprinting: REST-Link im <head> und als HTTP-Header entfernen.
+add_action( 'init', function() {
+	remove_action( 'wp_head', 'rest_output_link_wp_head', 10 );
+	remove_action( 'template_redirect', 'rest_output_link_header', 11 );
+} );
+
+// ?ver=<WP-Version> bei Skripten/Styles durch einen Hash ersetzen: verraet die Version
+// nicht, aendert sich aber bei jedem Core-Update (Cache-Busting fuer Cloudflare/Browser).
+// Nur exakte Treffer, damit z. B. ein Plugin mit ver=6.8.1 bei WP 6.8 unberuehrt bleibt.
+function sf_mask_wp_version( $src ) {
+	global $wp_version;
+	if ( ! is_string( $src ) || false === strpos( $src, 'ver=' ) ) {
+		return $src;
+	}
+	parse_str( (string) wp_parse_url( $src, PHP_URL_QUERY ), $query );
+	if ( isset( $query['ver'] ) && $query['ver'] === $wp_version ) {
+		$salt = defined( 'NONCE_SALT' ) ? NONCE_SALT : '';
+		return add_query_arg( 'ver', substr( md5( $wp_version . $salt ), 0, 8 ), $src );
+	}
+	return $src;
+}
+add_filter( 'script_loader_src', 'sf_mask_wp_version', 15 );
+add_filter( 'style_loader_src', 'sf_mask_wp_version', 15 );
 
 // Priorität 1: muss vor Cores redirect_canonical (Prio 10) laufen, sonst steht
 // der Nicename schon im Location-Header von dessen /?author=1-Redirect.

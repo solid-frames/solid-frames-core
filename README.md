@@ -8,7 +8,7 @@
 
 # Solid Frames Core
 
-![Version](https://img.shields.io/badge/version-1.0.11-blue)
+![Version](https://img.shields.io/badge/version-1.1.0-blue)
 ![Type](https://img.shields.io/badge/type-MU--Plugin-informational)
 ![PHP](https://img.shields.io/badge/PHP-%3E%3D7.4-777bb4)
 ![WordPress](https://img.shields.io/badge/WordPress-%3E%3D5.5-21759b)
@@ -94,6 +94,9 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 | Generator & XML-RPC | Entfernt den WordPress-Generator-Meta-Tag und deaktiviert XML-RPC (zusätzlich zu Blocks auf Vhost-/CDN-Ebene). |
 | `X-Pingback`-Header | Wird aus der Response entfernt. |
 | REST-API-Nutzerliste | Blockiert `/wp/v2/users` für nicht angemeldete Nutzer. |
+| REST-Index | Sperrt `/wp-json/` und die Namespace-Listen (`/wp-json/<namespace>`) für Gäste, damit Plugins und Routen nicht auslesbar sind. Die Routen selbst (Burst, Bricks, Formulare) bleiben nutzbar. |
+| MCP `DELETE` | Anfragen mit `DELETE` auf den Namespace `mcp` werden mit 405 abgewiesen. |
+| Fingerprinting | Entfernt den REST-`Link`-Header und -`<link>` im `<head>` und ersetzt `?ver=<WP-Version>` bei Skripten und Styles durch einen Hash, der sich bei jedem Core-Update ändert (Cache-Busting bleibt, Version ist nicht ablesbar). Plugin-/Theme-Versionen bleiben unverändert. |
 | Autor-Enumeration | Leitet Autoren-Archivseiten (`is_author()`) mit Priorität vor Cores `redirect_canonical` auf die Startseite um, entfernt Autor-Daten aus oEmbed-Antworten und deaktiviert den User-Sitemap-Provider. |
 | Application Passwords | Standardmäßig deaktiviert. Pro Projekt freischaltbar über `define( 'SF_ALLOW_APP_PASSWORDS', true );` in der `wp-config.php` (z. B. für den Bricks-Builder-MCP). Nur bei Bedarf aktivieren und einen eigenen Benutzer mit minimaler Rolle verwenden. |
 | Login-Fehlermeldungen | Vereinheitlicht über einen `authenticate`-Filter auf eine neutrale Meldung, damit keine Rückschlüsse auf gültige Benutzernamen möglich sind. Andere Meldungen (z. B. Passwort-Richtlinie) bleiben sichtbar. |
@@ -112,6 +115,7 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 
 | Version | Änderungen |
 | --- | --- |
+| 1.1.0 | REST-Index und Namespace-Listen für Gäste gesperrt, MCP-`DELETE` abgewiesen, REST-`Link`-Header/-Tag entfernt, WP-Version in `?ver=` durch Hash ersetzt (Pentest SOL-141/142/143). |
 | 1.0.11 | Deployment-Anleitung (Shell/WP-CLI) in der README ergänzt, Code-Kommentar bereinigt. |
 | 1.0.10 | Application Passwords per Konstante `SF_ALLOW_APP_PASSWORDS` projektweise freischaltbar (Standard bleibt deaktiviert). |
 | 1.0.9 | Passwort-Richtlinie auf reine Längenprüfung (14 Zeichen) vereinfacht, REST-API-Passwortänderungen abgesichert, SVG-Upload-Freischaltung entfernt (wird von Bricks Builder gesteuert). |
