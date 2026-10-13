@@ -58,7 +58,7 @@ add_filter( 'rest_endpoints', function( $endpoints ) {
 add_filter( 'rest_pre_dispatch', function( $result, $server, $request ) {
 	$route = '/' . trim( $request->get_route(), '/' );
 
-	if ( 'DELETE' === $request->get_method() && 0 === strpos( $route, '/mcp' ) ) {
+	if ( 'DELETE' === $request->get_method() && ( '/mcp' === $route || 0 === strpos( $route, '/mcp/' ) ) ) {
 		return new WP_Error( 'sf_rest_method_not_allowed', 'Methode nicht erlaubt.', [ 'status' => 405 ] );
 	}
 
@@ -71,22 +71,29 @@ add_filter( 'rest_pre_dispatch', function( $result, $server, $request ) {
 	return $result;
 }, 10, 3 );
 
-// Fingerprinting: REST-Link im <head> und als HTTP-Header entfernen, WordPress-Version
-// aus ?ver= der Skripte und Styles nehmen (Plugin-/Theme-Versionen bleiben als Cache-Buster).
+// Fingerprinting: REST-Link im <head> und als HTTP-Header entfernen.
 add_action( 'init', function() {
 	remove_action( 'wp_head', 'rest_output_link_wp_head', 10 );
 	remove_action( 'template_redirect', 'rest_output_link_header', 11 );
 } );
 
-$sf_strip_wp_ver = function( $src ) {
+// ?ver=<WP-Version> bei Skripten/Styles durch einen Hash ersetzen: verraet die Version
+// nicht, aendert sich aber bei jedem Core-Update (Cache-Busting fuer Cloudflare/Browser).
+// Nur exakte Treffer, damit z. B. ein Plugin mit ver=6.8.1 bei WP 6.8 unberuehrt bleibt.
+function sf_mask_wp_version( $src ) {
 	global $wp_version;
-	if ( is_string( $src ) && false !== strpos( $src, 'ver=' . $wp_version ) ) {
-		return remove_query_arg( 'ver', $src );
+	if ( ! is_string( $src ) || false === strpos( $src, 'ver=' ) ) {
+		return $src;
+	}
+	parse_str( (string) wp_parse_url( $src, PHP_URL_QUERY ), $query );
+	if ( isset( $query['ver'] ) && $query['ver'] === $wp_version ) {
+		$salt = defined( 'NONCE_SALT' ) ? NONCE_SALT : '';
+		return add_query_arg( 'ver', substr( md5( $wp_version . $salt ), 0, 8 ), $src );
 	}
 	return $src;
-};
-add_filter( 'script_loader_src', $sf_strip_wp_ver, 15 );
-add_filter( 'style_loader_src', $sf_strip_wp_ver, 15 );
+}
+add_filter( 'script_loader_src', 'sf_mask_wp_version', 15 );
+add_filter( 'style_loader_src', 'sf_mask_wp_version', 15 );
 
 // Priorität 1: muss vor Cores redirect_canonical (Prio 10) laufen, sonst steht
 // der Nicename schon im Location-Header von dessen /?author=1-Redirect.
