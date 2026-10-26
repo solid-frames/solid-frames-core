@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Solid Frames Core
  * Description: Globale Sicherheits- und Performance-Standards (MU-Plugin).
- * Version: 1.1.0
+ * Version: 1.1.1
  * Author: Solid Frames
  */
 
@@ -28,6 +28,7 @@ add_action( 'init', function() {
 	remove_action( 'wp_head', 'rsd_link' );
 	remove_action( 'wp_head', 'wlwmanifest_link' );
 	remove_action( 'wp_head', 'wp_shortlink_wp_head' );
+	remove_action( 'wp_head', 'wp_oembed_add_discovery_links' );
 } );
 
 
@@ -77,18 +78,18 @@ add_action( 'init', function() {
 	remove_action( 'template_redirect', 'rest_output_link_header', 11 );
 } );
 
-// ?ver=<WP-Version> bei Skripten/Styles durch einen Hash ersetzen: verraet die Version
-// nicht, aendert sich aber bei jedem Core-Update (Cache-Busting fuer Cloudflare/Browser).
-// Nur exakte Treffer, damit z. B. ein Plugin mit ver=6.8.1 bei WP 6.8 unberuehrt bleibt.
+// ?ver=<Version> bei Skripten/Styles (Core, Plugins, Theme) durch einen Hash ersetzen:
+// verraet keine Versionen, aendert sich aber bei jedem Update (Cache-Busting fuer
+// Cloudflare/Browser). Der Hash haengt an NONCE_SALT, Versionen lassen sich nicht
+// zurueckrechnen.
 function sf_mask_wp_version( $src ) {
-	global $wp_version;
 	if ( ! is_string( $src ) || false === strpos( $src, 'ver=' ) ) {
 		return $src;
 	}
 	parse_str( (string) wp_parse_url( $src, PHP_URL_QUERY ), $query );
-	if ( isset( $query['ver'] ) && $query['ver'] === $wp_version ) {
+	if ( isset( $query['ver'] ) && is_string( $query['ver'] ) && '' !== $query['ver'] ) {
 		$salt = defined( 'NONCE_SALT' ) ? NONCE_SALT : '';
-		return add_query_arg( 'ver', substr( md5( $wp_version . $salt ), 0, 8 ), $src );
+		return add_query_arg( 'ver', substr( md5( $query['ver'] . $salt ), 0, 8 ), $src );
 	}
 	return $src;
 }
