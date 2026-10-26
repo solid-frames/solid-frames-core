@@ -103,6 +103,19 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 | Passwort-Reset-Absicherung | Verrät über `lostpassword_post` nicht, ob ein Benutzername/E-Mail existiert; einheitliche Bestätigungsmeldung unabhängig vom Ergebnis. |
 | Passwort-Richtlinie | Erzwingt mindestens 14 Zeichen (NIST 800-63B: Länge statt erzwungener Komplexität) bei Profiländerungen, Passwort-Resets und Änderungen über die REST-API. |
 
+### Bilder (`sf_core_images.php`)
+
+Eigene Datei, wird von `deploy-core.sh` zusammen mit `sf_core_security.php` ausgerollt. Voraussetzung: WordPress ≥ 6.2 (`WP_HTML_Tag_Processor`), sonst bleibt alles wie es ist.
+
+| Funktion | Beschreibung |
+| --- | --- |
+| `<picture>` für Uploads | Setzt vor jedes `<img>` aus `wp-content/uploads/` (JPG/PNG) `<source type="image/avif">` und `<source type="image/webp">`, sofern neben der Datei `<name>.jpg.avif` bzw. `<name>.jpg.webp` liegt (Endung wird angehängt, so wie `agency_converter.sh` sie erzeugt). Das `<img>` bleibt unverändert als Fallback. |
+| Alles oder nichts pro Format | Fehlt die Variante für eine einzige Größe im `srcset`, wird das Format für dieses Bild ausgelassen. |
+| Wo es greift | `wp_get_attachment_image()` (Beitragsbilder, Bricks-Bild-Element) und `<img>` in `the_content`. Nicht im Admin, in Feeds, in REST-Antworten und im Bricks-Builder. |
+| Abschalten | `define( 'SF_DISABLE_PICTURE', true );` in der `wp-config.php` oder `add_filter( 'sf_core_picture_enabled', '__return_false' );` |
+
+Nicht erfasst: CSS-Hintergrundbilder und Bilder, die ein Plugin ohne die genannten Hooks direkt ausgibt. Selektoren wie `.eltern > img` greifen durch den `<picture>`-Wrapper nicht mehr.
+
 ### Kommentare
 
 | Funktion | Beschreibung |
@@ -115,6 +128,7 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 
 | Version | Änderungen |
 | --- | --- |
+| Images 1.0.0 | Neue Datei `sf_core_images.php`: AVIF/WebP per `<picture>` statt Content Negotiation im Accept-Header. |
 | 1.1.0 | REST-Index und Namespace-Listen für Gäste gesperrt, MCP-`DELETE` abgewiesen, REST-`Link`-Header/-Tag entfernt, WP-Version in `?ver=` durch Hash ersetzt (Pentest SOL-141/142/143). |
 | 1.0.11 | Deployment-Anleitung (Shell/WP-CLI) in der README ergänzt, Code-Kommentar bereinigt. |
 | 1.0.10 | Application Passwords per Konstante `SF_ALLOW_APP_PASSWORDS` projektweise freischaltbar (Standard bleibt deaktiviert). |

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rollt sf_core_security.php auf alle gefundenen WordPress-Installationen aus.
+# Rollt die MU-Plugins (sf_core_security.php, sf_core_images.php) auf alle gefundenen WordPress-Installationen aus.
 #
 # Aufruf:  ./deploy-core.sh [ref] [--apply]
 #   ref      Branch, Tag oder Commit (Standard: main)
@@ -13,36 +13,43 @@ set -euo pipefail
 REF="${1:-main}"
 APPLY="${2:-}"
 SITE_GLOB="${SITE_GLOB:-/home/*/htdocs/*/wp-config.php}"
-URL="https://raw.githubusercontent.com/solid-frames/solid-frames-core/${REF}/sf_core_security.php"
+FILES=( sf_core_security.php sf_core_images.php )
+BASE_URL="https://raw.githubusercontent.com/solid-frames/solid-frames-core/${REF}"
 
 shopt -s nullglob
 CONFIGS=( $SITE_GLOB )
 [ "${#CONFIGS[@]}" -gt 0 ] || { echo "Fehler: keine Installation gefunden ($SITE_GLOB)"; exit 1; }
 
-TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
-curl -fsSL -o "$TMP" "$URL"
-php -l "$TMP" >/dev/null
-echo "Ausrollen: $(grep -m1 'Version:' "$TMP")"
+TMPDIR_SF="$(mktemp -d)"; trap 'rm -rf "$TMPDIR_SF"' EXIT
+for name in "${FILES[@]}"; do
+  curl -fsSL -o "$TMPDIR_SF/$name" "$BASE_URL/$name"
+  php -l "$TMPDIR_SF/$name" >/dev/null
+  echo "Ausrollen: $name $(grep -m1 'Version:' "$TMPDIR_SF/$name")"
+done
 
 for cfg in "${CONFIGS[@]}"; do
   site="$(dirname "$cfg")"
-  dest="$site/wp-content/mu-plugins/sf_core_security.php"
 
-  if [ -f "$dest" ]; then
-    if cmp -s "$dest" "$TMP"; then
-      echo "== $site (aktuell)"
-      continue
+  for name in "${FILES[@]}"; do
+    src="$TMPDIR_SF/$name"
+    dest="$site/wp-content/mu-plugins/$name"
+
+    if [ -f "$dest" ]; then
+      if cmp -s "$dest" "$src"; then
+        echo "== $site/$name (aktuell)"
+        continue
+      fi
+      echo "== $site/$name (vorhanden: $(grep -m1 'Version:' "$dest" || echo 'unbekannt'))"
+      diff -u "$dest" "$src" || true
+    else
+      echo "== $site/$name (neu)"
     fi
-    echo "== $site (vorhanden: $(grep -m1 'Version:' "$dest" || echo 'unbekannt'))"
-    diff -u "$dest" "$TMP" || true
-  else
-    echo "== $site (neu)"
-  fi
 
-  if [ "$APPLY" = "--apply" ]; then
-    owner="$(stat -c %U "$site/wp-config.php")"
-    mkdir -p "$(dirname "$dest")"
-    install -o "$owner" -g "$owner" -m 644 "$TMP" "$dest"
-    echo "   ausgerollt (Besitzer: $owner)"
-  fi
+    if [ "$APPLY" = "--apply" ]; then
+      owner="$(stat -c %U "$site/wp-config.php")"
+      mkdir -p "$(dirname "$dest")"
+      install -o "$owner" -g "$owner" -m 644 "$src" "$dest"
+      echo "   ausgerollt (Besitzer: $owner)"
+    fi
+  done
 done
