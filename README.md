@@ -107,7 +107,7 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 | REST-API-Nutzerliste | Blockiert `/wp/v2/users` für nicht angemeldete Nutzer. |
 | REST-Index | Sperrt `/wp-json/` und die Namespace-Listen (`/wp-json/<namespace>`) für Gäste, damit Plugins und Routen nicht auslesbar sind. Die Routen selbst (Burst, Bricks, Formulare) bleiben nutzbar. |
 | MCP `DELETE` | Anfragen mit `DELETE` auf den Namespace `mcp` werden mit 405 abgewiesen. |
-| Fingerprinting | Entfernt den REST-`Link`-Header und -`<link>` im `<head>`, die oEmbed-Discovery-Links und ersetzt jedes `?ver=` bei Skripten und Styles (Core, Plugins, Theme) durch einen Hash, der sich bei jedem Update ändert (Cache-Busting bleibt, Versionen sind nicht ablesbar). |
+| Fingerprinting | Entfernt den REST-`Link`-Header und -`<link>` im `<head>`, die oEmbed-Discovery-Links, den Shortlink-Header und ersetzt jedes `?ver=` bei Skripten und Styles (Core, Plugins, Theme) durch einen Hash, der sich bei jedem Update ändert (Cache-Busting bleibt, Versionen sind nicht ablesbar). |
 | Autor-Enumeration | Leitet Autoren-Archivseiten (`is_author()`) mit Priorität vor Cores `redirect_canonical` auf die Startseite um, entfernt Autor-Daten aus oEmbed-Antworten und deaktiviert den User-Sitemap-Provider. |
 | Application Passwords | Standardmäßig deaktiviert. Pro Projekt freischaltbar über `define( 'SF_ALLOW_APP_PASSWORDS', true );` in der `wp-config.php` (z. B. für den Bricks-Builder-MCP). Nur bei Bedarf aktivieren und einen eigenen Benutzer mit minimaler Rolle verwenden. |
 | Login-Fehlermeldungen | Vereinheitlicht über einen `authenticate`-Filter auf eine neutrale Meldung, damit keine Rückschlüsse auf gültige Benutzernamen möglich sind. Andere Meldungen (z. B. Passwort-Richtlinie) bleiben sichtbar. |
@@ -140,7 +140,7 @@ Nicht erfasst: CSS-Hintergrundbilder und Bilder, die ein Plugin ohne die genannt
 | Version | Änderungen |
 | --- | --- |
 | Images 1.0.0 | Neue Datei `sf_core_images.php`: AVIF/WebP per `<picture>` statt Content Negotiation im Accept-Header. |
-| 1.1.1 | `?ver=` wird für Plugins und Theme ebenfalls durch einen Hash ersetzt, oEmbed-Discovery-Links entfernt (SOL-143). |
+| 1.1.1 | `?ver=` wird für Plugins und Theme ebenfalls durch einen Hash ersetzt, oEmbed-Discovery-Links und Shortlink-Header entfernt (SOL-143). |
 | 1.1.0 | REST-Index und Namespace-Listen für Gäste gesperrt, MCP-`DELETE` abgewiesen, REST-`Link`-Header/-Tag entfernt, WP-Version in `?ver=` durch Hash ersetzt (Pentest SOL-141/142/143). |
 | 1.0.11 | Deployment-Anleitung (Shell/WP-CLI) in der README ergänzt, Code-Kommentar bereinigt. |
 | 1.0.10 | Application Passwords per Konstante `SF_ALLOW_APP_PASSWORDS` projektweise freischaltbar (Standard bleibt deaktiviert). |
