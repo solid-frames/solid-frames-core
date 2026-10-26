@@ -13,7 +13,12 @@
 ![PHP](https://img.shields.io/badge/PHP-%3E%3D7.4-777bb4)
 ![WordPress](https://img.shields.io/badge/WordPress-%3E%3D5.5-21759b)
 
-WordPress MU-Plugin (Must-Use) mit globalen Sicherheits- und Performance-Standards für Solid-Frames-Projekte.
+WordPress MU-Plugins (Must-Use) mit globalen Sicherheits- und Performance-Standards für Solid-Frames-Projekte. Zwei Dateien, unabhängig voneinander nutzbar:
+
+| Datei | Zweck |
+| --- | --- |
+| `sf_core_security.php` | Sicherheit, Hardening, Kommentare, Workflow |
+| `sf_core_images.php` | AVIF/WebP per `<picture>` für Uploads |
 
 ## Inhaltsverzeichnis
 
@@ -23,17 +28,19 @@ WordPress MU-Plugin (Must-Use) mit globalen Sicherheits- und Performance-Standar
 - [Funktionen](#funktionen)
   - [Funktionalität & Workflow](#funktionalität--workflow)
   - [Sicherheit & Hardening](#sicherheit--hardening)
+  - [Bilder](#bilder-sf_core_imagesphp)
   - [Kommentare](#kommentare)
 - [Changelog](#changelog)
 
 ## Installation
 
-Die Datei `sf_core_security.php` in das Verzeichnis `wp-content/mu-plugins/` der WordPress-Installation kopieren.
+Die Dateien `sf_core_security.php` und `sf_core_images.php` in das Verzeichnis `wp-content/mu-plugins/` der WordPress-Installation kopieren.
 
 ```
 wp-content/
 └── mu-plugins/
-    └── sf_core_security.php
+    ├── sf_core_security.php
+    └── sf_core_images.php
 ```
 
 MU-Plugins werden automatisch aktiviert, ein manuelles Aktivieren im Plugin-Bereich ist nicht nötig oder möglich.
@@ -44,15 +51,17 @@ MU-Plugins werden automatisch aktiviert, ein manuelles Aktivieren im Plugin-Bere
 
 ```bash
 mkdir -p wp-content/mu-plugins
-curl -fsSL -o wp-content/mu-plugins/sf_core_security.php \
-  https://raw.githubusercontent.com/solid-frames/solid-frames-core/main/sf_core_security.php
+for f in sf_core_security.php sf_core_images.php; do
+  curl -fsSL -o "wp-content/mu-plugins/$f" \
+    "https://raw.githubusercontent.com/solid-frames/solid-frames-core/main/$f"
+done
 ```
 
 Ein Update funktioniert mit demselben Befehl. Für reproduzierbare Rollouts statt `main` einen Tag oder Commit-Hash in der URL verwenden. Das Repository ist öffentlich, ein Token ist nicht nötig.
 
 #### Mehrere Seiten auf einmal
 
-Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt die gewünschte Version, prüft sie mit `php -l`, zeigt pro Seite den Diff zur vorhandenen Datei und schreibt sie bei `--apply` mit dem Besitzer der Installation. Unveränderte Seiten werden übersprungen. Es legt keine Sicherungskopien an.
+Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt beide Dateien in der gewünschten Version, prüft sie mit `php -l`, zeigt pro Seite den Diff zur vorhandenen Datei und schreibt sie bei `--apply` mit dem Besitzer der Installation. Unveränderte Seiten werden übersprungen. Es legt keine Sicherungskopien an.
 
 ```bash
 ./deploy-core.sh main            # Vorschau, ändert nichts
@@ -64,7 +73,7 @@ Die Installationen werden bei jedem Lauf automatisch unter `/home/*/htdocs/*/wp-
 Installierte Version prüfen:
 
 ```bash
-grep -m1 'Version:' wp-content/mu-plugins/sf_core_security.php
+grep -m1 'Version:' wp-content/mu-plugins/sf_core_*.php
 wp plugin list --status=must-use
 ```
 
@@ -76,6 +85,8 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 | --- | --- |
 | WordPress | ≥ 5.5 (wegen `wp_sitemaps_add_provider`) |
 | PHP | ≥ 7.4, mit `mbstring`-Extension |
+| WordPress für `sf_core_images.php` | ≥ 6.2 (`WP_HTML_Tag_Processor`), sonst bleibt die Datei wirkungslos |
+| Bildvarianten | `<name>.jpg.avif` / `<name>.jpg.webp` neben dem Original, z. B. aus `agency_converter.sh` |
 
 ## Funktionen
 
@@ -136,4 +147,4 @@ Nicht erfasst: CSS-Hintergrundbilder und Bilder, die ein Plugin ohne die genannt
 | 1.0.8 | Autor-Enumeration über Hook-Priorität, oEmbed- und Sitemap-Filter geschlossen; Login-Fehler über `authenticate`-Filter vereinheitlicht; Passwort-Reset-Enumeration über `lostpassword_post` geschlossen; Passwort-Längenprüfung korrigiert (`mb_strlen` statt `strlen`). |
 | 1.0.7 | Ausgangsstand. |
 
-Aktuelle Version: siehe Header von `sf_core_security.php` (`Version:`-Feld).
+Aktuelle Version: siehe Header der jeweiligen Datei (`Version:`-Feld). Das Badge oben gilt für `sf_core_security.php`; `sf_core_images.php` hat eine eigene Versionierung (Zeilen „Images …“).
