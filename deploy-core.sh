@@ -17,6 +17,7 @@ FILES=( sf_core_security.php sf_core_images.php )
 BASE_URL="https://raw.githubusercontent.com/solid-frames/solid-frames-core/${REF}"
 
 shopt -s nullglob
+# shellcheck disable=SC2206  # gewollt: SITE_GLOB ist ein Muster und soll hier aufgeloest werden
 CONFIGS=( $SITE_GLOB )
 [ "${#CONFIGS[@]}" -gt 0 ] || { echo "Fehler: keine Installation gefunden ($SITE_GLOB)"; exit 1; }
 

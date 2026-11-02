@@ -1,0 +1,10 @@
+# Haelt die Versionen der GitHub Actions in .github/workflows aktuell.
+# Dependabot oeffnet dafuer einmal im Monat einen Pull Request.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "CI"

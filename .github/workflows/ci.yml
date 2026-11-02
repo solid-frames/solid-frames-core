@@ -1,0 +1,60 @@
+# CI fuer Solid Frames Core (MU-Plugins)
+#
+# Laeuft automatisch bei jedem Push auf main und bei jedem Pull Request.
+# Von Hand starten: GitHub -> Actions -> CI -> "Run workflow".
+#
+# Wichtig: deploy-core.sh rollt standardmaessig den Stand von main aus.
+# Ein roter Haken auf main heisst deshalb: NICHT ausrollen, erst reparieren.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php:
+    # 8.5 = alle Sites auf dem Server (Soll-Profil seit 2026-10-30)
+    name: PHP-Syntax (PHP ${{ matrix.php }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.3", "8.5"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - name: php -l
+        run: for f in *.php; do php -l "$f"; done
+
+  deploy:
+    name: deploy-core.sh (Test + shellcheck)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: shellcheck
+        run: shellcheck -S warning deploy-core.sh tests/*.sh
+      - name: tests/deploy-core-test.sh
+        run: bash tests/deploy-core-test.sh
+
+  secrets:
+    name: Geheimnis-Scan (gitleaks)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --redact --verbose
