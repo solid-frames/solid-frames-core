@@ -135,6 +135,12 @@ Nicht erfasst: CSS-Hintergrundbilder und Bilder, die ein Plugin ohne die genannt
 | Admin-UI bereinigt | Entfernt Kommentarverwaltung aus Admin-Menü und Admin-Bar sowie das Dashboard-Widget für aktuelle Kommentare. |
 | Direktzugriff | Zugriffe auf `edit-comments.php` werden umgeleitet. |
 
+## Tests
+
+Bei jedem Push und Pull Request prüft GitHub (`.github/workflows/ci.yml`) die PHP-Syntax beider MU-Plugins (PHP 8.3 und 8.5), `deploy-core.sh` mit shellcheck und mit `tests/deploy-core-test.sh` (nachgebaute Installationen, kein Netz), dazu ein Geheimnis-Scan. Lokal: `bash tests/deploy-core-test.sh`.
+
+`deploy-core.sh` rollt standardmäßig `main` aus. Zeigt GitHub bei `main` einen roten Haken, nicht ausrollen.
+
 ## Changelog
 
 | Version | Änderungen |
