@@ -31,7 +31,7 @@ jobs:
       matrix:
         php: ["8.3", "8.5"]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -43,7 +43,7 @@ jobs:
     name: deploy-core.sh (Test + shellcheck)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: shellcheck
         run: shellcheck -S warning deploy-core.sh tests/*.sh
       - name: tests/deploy-core-test.sh
@@ -53,7 +53,7 @@ jobs:
     name: Geheimnis-Scan (gitleaks)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: gitleaks
