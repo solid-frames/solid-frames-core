@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Rollt die MU-Plugins (sf_core_security.php, sf_core_images.php) auf alle gefundenen WordPress-Installationen aus.
+# Rollt das MU-Plugin sf_core_security.php auf alle gefundenen WordPress-Installationen aus.
+# Das fruehere sf_core_images.php wird nicht mehr verteilt; liegt es noch auf einer Seite,
+# gibt es einen Hinweis (entfernen von Hand, siehe README).
 #
 # Aufruf:  ./deploy-core.sh <commit> [--apply]
 #   commit   vollstaendiger Commit-Hash (40 Hex-Zeichen). Pflicht: Branches und Tags lassen sich
@@ -27,7 +29,8 @@ set -euo pipefail
 REF="${1:-}"
 APPLY="${2:-}"
 SITE_GLOB="${SITE_GLOB:-/home/*/htdocs/*/wp-config.php}"
-FILES=( sf_core_security.php sf_core_images.php )
+FILES=( sf_core_security.php )
+OBSOLETE=( sf_core_images.php )   # nicht mehr ausgerollt: AVIF/WebP liefern nginx und Cloudflare
 
 if ! [[ "$REF" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Fehler: vollstaendigen Commit-Hash (40 Hex-Zeichen) angeben, keinen Branch, Tag oder Kurz-Hash."
@@ -99,7 +102,7 @@ for name in "${FILES[@]}"; do
   echo "Ausrollen: $name $(grep -m1 'Version:' "$TMPDIR_SF/$name" | clean)"
 done
 
-skipped=0
+skipped=0; obsolete=0
 for cfg in "${CONFIGS[@]}"; do
   site="$(dirname "$cfg")"
 
@@ -126,6 +129,13 @@ for cfg in "${CONFIGS[@]}"; do
     skipped=$((skipped + 1))
     continue
   fi
+
+  for name in "${OBSOLETE[@]}"; do
+    if [ -e "$site/wp-content/mu-plugins/$name" ] || [ -L "$site/wp-content/mu-plugins/$name" ]; then
+      say "== $site/$name: VERALTET, bitte von Hand entfernen"
+      obsolete=$((obsolete + 1))
+    fi
+  done
 
   for name in "${FILES[@]}"; do
     src="$TMPDIR_SF/$name"
@@ -158,6 +168,10 @@ for cfg in "${CONFIGS[@]}"; do
   done
 done
 
+if [ "$obsolete" -gt 0 ]; then
+  echo
+  echo "Hinweis: $obsolete veraltete Datei(en) gefunden (VERALTET oben), bitte von Hand entfernen."
+fi
 if [ "$skipped" -gt 0 ]; then
   echo
   echo "Achtung: $skipped Installation(en) uebersprungen, bitte von Hand pruefen."
