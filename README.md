@@ -8,7 +8,7 @@
 
 # Solid Frames Core
 
-![Version](https://img.shields.io/badge/version-1.3.0-blue)
+![Version](https://img.shields.io/badge/version-1.3.1-blue)
 ![Type](https://img.shields.io/badge/type-MU--Plugin-informational)
 ![PHP](https://img.shields.io/badge/PHP-%3E%3D7.4-777bb4)
 ![WordPress](https://img.shields.io/badge/WordPress-%3E%3D5.5-21759b)
@@ -64,12 +64,12 @@ Ein Update funktioniert mit demselben Befehl. Für reproduzierbare Rollouts stat
 Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt beide Dateien in der angegebenen Version, prüft sie mit `php -l`, zeigt pro Seite den Diff zur vorhandenen Datei und schreibt sie bei `--apply` als Besitzer der Installation. Unveränderte Seiten werden übersprungen. Es legt keine Sicherungskopien an.
 
 ```bash
-git ls-remote https://github.com/solid-frames/solid-frames-core main   # Commit von main
-./deploy-core.sh <commit>            # Vorschau, ändert nichts
-./deploy-core.sh <commit> --apply    # ausrollen
+git ls-remote https://github.com/solid-frames/solid-frames-core main   # vollständiger Hash von main
+./deploy-core.sh <hash>              # Vorschau, ändert nichts
+./deploy-core.sh <hash> --apply      # ausrollen
 ```
 
-Als Version ist ein Commit (7–40 Hex-Zeichen) oder ein Tag (`v1.2.3`) Pflicht, Branches wie `main` werden abgelehnt: ein Branch kann sich zwischen Vorschau und Ausrollen ändern.
+Als Version ist der vollständige Commit-Hash (40 Hex-Zeichen) Pflicht. Branches und Tags lassen sich verschieben, ein Kurz-Hash kann mehrdeutig sein, ein vollständiger Hash nicht.
 
 Die Installationen werden bei jedem Lauf automatisch unter `/home/*/htdocs/*/wp-config.php` gefunden, es wird keine Liste gespeichert. Ein anderes Muster lässt sich mit `SITE_GLOB='/pfad/*/wp-config.php'` angeben.
 
@@ -77,7 +77,9 @@ Sicherheit (Audit 2026-12-02):
 
 - Geschrieben wird per `runuser` als Besitzer der jeweiligen Installation, nicht als root. Legt eine kompromittierte Seite einen Symlink auf das Verzeichnis einer anderen, scheitert der Schreibversuch an den Dateirechten.
 - Installationen mit einem Symlink im Pfad (`<site>`, `wp-config.php`, `wp-content`, `wp-content/mu-plugins`) oder mit `mu-plugins` außerhalb der Installation werden übersprungen. Das Skript endet dann mit Exit-Code 2 und nennt die Seiten.
-- Ausgaben aus Dateien der Installationen (Diff, Versionszeile) werden von Steuerzeichen befreit, damit sie das root-Terminal nicht manipulieren können.
+- Installationen, deren `wp-config.php` root gehört, werden übersprungen, sonst liefe der Schreibpfad als root.
+- Auch gelesen wird als Besitzer der Installation, mit Zeitlimit. Dateien über 2 MB werden ohne Diff ersetzt.
+- Ausgaben aus Dateien der Installationen (Diff, Versionszeile) werden von Steuerzeichen und unsichtbaren Unicode-Richtungszeichen (z. B. U+202E) befreit, damit sie das root-Terminal nicht manipulieren oder Text verdreht anzeigen können.
 
 Installierte Version prüfen:
 
@@ -164,6 +166,7 @@ Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 | Version | Änderungen |
 | --- | --- |
 | Images 1.0.0 | Neue Datei `sf_core_images.php`: AVIF/WebP per `<picture>` statt Content Negotiation im Accept-Header. |
+| 1.3.1 | Review 2: Login-Maske und „Passwort vergessen“ verraten nicht mehr, welche Namen Agent-Konten sind (gleiche Meldung und Laufzeit wie bei falschem Passwort bzw. unbekanntem Benutzer). `deploy-core.sh`: nur noch vollständiger Commit-Hash, root-eigene Installationen werden übersprungen, Lesen als Besitzer mit Zeitlimit und Größengrenze, Unicode-Richtungszeichen werden aus Ausgaben entfernt. |
 | 1.3.0 | Agent-Benutzer (`SF_AGENT_USERS`) können sich nur noch per Application Password anmelden (SOL-141). |
 | 1.2.1 | Audit 2026-12-02: `the_content` liefert bei Regex-Fehler den Originalinhalt statt eines leeren (Fund 1). Passwort als Array beim Profil/Reset führt zu Fehlermeldung statt TypeError (Fund 2). Versions-Maskierung mit `wp_hash()` statt `md5` ohne Salt (Fund 5). Entscheidungen zu deutschen Texten und `vcf`-Upload dokumentiert (Funde 4, 6). `deploy-core.sh`: Commit/Tag Pflicht, Schreiben als Site-Besitzer, Symlinks werden übersprungen, Ausgaben ohne Steuerzeichen (Funde 9–11). CI: PHPCS, Actions per SHA, gitleaks per Prüfsumme (Funde 8, 12). |
 | 1.2.0 | Application Passwords nur noch für die MCP-Route gültig, optionale Benutzer-Liste `SF_APP_PASSWORD_USERS`, Protokollzeile pro ausgeführter Ability (SOL-141). |

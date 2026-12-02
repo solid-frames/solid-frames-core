@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # deploy-core-test.sh - SOLID FRAMES
-# Version: 1.1 - Stand 2026-12-02 (Ref-Pflicht, Symlinks, Steuerzeichen, Besitzer)
+# Version: 1.2 - Stand 2026-12-02 (Review 2: voller Hash, root-Besitzer, Lesen als Besitzer, Unicode)
 #
 # Prueft deploy-core.sh gegen nachgebaute WordPress-Installationen in einem
 # Wegwerf-Verzeichnis (SITE_GLOB). Der Download von GitHub wird durch die
@@ -21,6 +21,20 @@ T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/home/a/htdocs/a.test" "$T/home/b/htdocs/b.test/wp-content/mu-plugins"
 
+# Als root gehoeren die Testinstallationen eigenen Testbenutzern, denn root-eigene
+# Installationen ueberspringt das Skript (Review 2, Fund D).
+ROOT=0; UA=""; UB=""
+if [ "$(id -u)" -eq 0 ] && command -v useradd >/dev/null; then
+    ROOT=1; UA=sfdeploytesta; UB=sfdeploytestb
+    for u in $UA $UB; do id "$u" >/dev/null 2>&1 || useradd -M -s /usr/sbin/nologin "$u"; done
+    chmod 755 "$T" "$T/home"
+    trap 'rm -rf "$T"; userdel sfdeploytesta 2>/dev/null; userdel sfdeploytestb 2>/dev/null; true' EXIT
+fi
+own() {  # benutzer pfad: als root uebergeben, sonst nichts tun
+    [ "$ROOT" = 1 ] && chown -R "$1": "$2"
+    return 0
+}
+
 # Ersatz-curl: "curl -fsSL -o ZIEL URL" -> Datei gleichen Namens aus dem Checkout
 cat > "$T/bin/curl" <<EOF
 #!/usr/bin/env bash
@@ -37,6 +51,9 @@ echo "<?php // wp-config" > "$T/home/a/htdocs/a.test/wp-config.php"
 echo "<?php // wp-config" > "$T/home/b/htdocs/b.test/wp-config.php"
 # Alte Version mit Terminal-Steuerzeichen (ESC) in der Versionszeile
 printf '<?php\n/**\n * Version: 0.9\033[2J\n */\n' > "$T/home/b/htdocs/b.test/wp-content/mu-plugins/sf_core_security.php"
+# Ohne Versionszeile, mit Unicode-Richtungsumkehr (U+202E) im Inhalt
+printf '<?php\n// Hallo \xe2\x80\xaeelif\n' > "$T/home/b/htdocs/b.test/wp-content/mu-plugins/sf_core_images.php"
+own "$UA" "$T/home/a"; own "$UB" "$T/home/b"
 
 pass=0; fail=0
 check() {
@@ -52,10 +69,10 @@ MU_B="$T/home/b/htdocs/b.test/wp-content/mu-plugins"
 C=0123456789abcdef0123456789abcdef01234567   # Commit-Ref fuer die Tests
 
 # --- 0. Ref ist Pflicht, Branches werden abgelehnt
-for bad in "" main HEAD "../x"; do
+for bad in "" main HEAD "../x" v1.2.3 0123456 "${C:0:39}"; do
     if run $bad; then fail=$((fail + 1)); echo "FAIL: Ref '$bad' muss abgelehnt werden"; else pass=$((pass + 1)); fi
 done
-check "ohne Ref: Meldung"                      has "Commit (7-40 Hex-Zeichen) oder Tag"
+check "ohne Ref: Meldung"                      has "vollstaendigen Commit-Hash (40 Hex-Zeichen)"
 check "ohne Ref: nichts geladen"               test ! -s "$T/urls"
 
 # --- 1. Vorschau: nichts schreiben
@@ -64,6 +81,9 @@ check "Vorschau: Exit 0"                       test $? = 0
 check "Vorschau: a.test neu"                   has "a.test/sf_core_security.php (neu)"
 check "Vorschau: b.test alte Version erkannt"  has "(vorhanden:  * Version: 0.9[2J)"
 check "Vorschau: kein ESC im Terminal"         not grep -q $'\033' "$T/out"
+check "Vorschau: ohne Versionszeile unbekannt" has "b.test/sf_core_images.php (vorhanden: unbekannt)"
+check "Vorschau: kein U+202E im Terminal"      not grep -q $'\xe2\x80\xae' "$T/out"
+check "Vorschau: Umlaute bleiben"              has "Prüfung"
 check "Vorschau: Diff angezeigt"               has "+ * Version:"
 check "Vorschau: nichts angelegt"              test ! -e "$MU_A"
 check "Vorschau: alte Datei unveraendert"      grep -q 'Version: 0.9' "$MU_B/sf_core_security.php"
@@ -83,10 +103,11 @@ run $C --apply
 check "2. Lauf: aktuell"                       test "$(grep -c '(aktuell)' "$T/out")" = 4
 check "2. Lauf: nichts ausgerollt"             not has "ausgerollt"
 
-# --- 4. anderer Branch/Tag landet in der URL
+# --- 4. anderer Commit landet in der URL
 : > "$T/urls"
-run v1.2.3
-check "Ref in der URL"                         grep -q '/solid-frames-core/v1.2.3/sf_core_images.php$' "$T/urls"
+C2=fedcba9876543210fedcba9876543210fedcba98
+run $C2
+check "Ref in der URL"                         grep -q "/solid-frames-core/$C2/sf_core_images.php$" "$T/urls"
 
 # --- 5. keine Installation gefunden
 if PATH="$T/bin:$PATH" SITE_GLOB="$T/nichts/*/wp-config.php" bash "$REPO/deploy-core.sh" "$C" > "$T/out" 2>&1; then
@@ -100,7 +121,9 @@ check "ohne Installation: Meldung"             has "keine Installation gefunden"
 mkdir -p "$T/home/c/htdocs/c.test/wp-content"
 echo "<?php // wp-config" > "$T/home/c/htdocs/c.test/wp-config.php"
 ln -s "$MU_B" "$T/home/c/htdocs/c.test/wp-content/mu-plugins"
+own "$UA" "$T/home/c"
 printf '<?php\n/**\n * Version: 0.1\n */\n' > "$MU_B/sf_core_images.php"   # b braucht ein Update
+own "$UB" "$MU_B/sf_core_images.php"
 if run $C --apply; then fail=$((fail + 1)); echo "FAIL: Symlink muss Exit != 0 liefern"; else pass=$((pass + 1)); fi
 check "Symlink: c uebersprungen"               has "c.test UEBERSPRUNGEN: $T/home/c/htdocs/c.test/wp-content/mu-plugins ist ein Symlink"
 check "Symlink: Hinweis am Ende"               has "1 Installation(en) uebersprungen"
@@ -116,10 +139,14 @@ if run $C --apply; then fail=$((fail + 1)); echo "FAIL: wp-content-Link muss Exi
 check "wp-content-Link: c uebersprungen"       has "c.test UEBERSPRUNGEN: $T/home/c/htdocs/c.test/wp-content ist ein Symlink"
 rm "$T/home/c/htdocs/c.test/wp-content"; rm -r "$T/home/c"
 
+# --- 7b. Sehr grosse Datei: kein Diff, aber ersetzt (Review 2, Fund C)
+head -c 3000000 /dev/zero | tr '\0' 'x' > "$MU_B/sf_core_images.php"; own "$UB" "$MU_B/sf_core_images.php"
+run $C --apply
+check "gross: kein Diff, Hinweis"              has "zu gross fuer den Diff"
+check "gross: trotzdem ersetzt"                cmp -s "$REPO/sf_core_images.php" "$MU_B/sf_core_images.php"
+
 # --- 8. Nur als root: Schreiben als Besitzer der Installation per runuser
-if [ "$(id -u)" -eq 0 ] && command -v useradd >/dev/null; then
-    for u in sfdeploytesta sfdeploytestb; do id "$u" >/dev/null 2>&1 || useradd -M -s /usr/sbin/nologin "$u"; done
-    chmod 755 "$T" "$T/home"
+if [ "$ROOT" = 1 ]; then
     mkdir -p "$T/home/x/htdocs/x.test/wp-content/mu-plugins" "$T/home/y/htdocs/y.test/wp-content/mu-plugins"
     echo "<?php // wp-config" > "$T/home/x/htdocs/x.test/wp-config.php"
     echo "<?php // wp-config" > "$T/home/y/htdocs/y.test/wp-config.php"
@@ -135,7 +162,18 @@ if [ "$(id -u)" -eq 0 ] && command -v useradd >/dev/null; then
         pass=$((pass + 1))
     fi
     rm -rf "$T/home/x" "$T/home/y"
-    for u in sfdeploytesta sfdeploytestb; do userdel "$u" 2>/dev/null || true; done
+
+    # root-eigene Installation wird uebersprungen (Review 2, Fund D)
+    mkdir -p "$T/home/r/htdocs/r.test/wp-content/mu-plugins"
+    echo "<?php // wp-config" > "$T/home/r/htdocs/r.test/wp-config.php"
+    if PATH="$T/bin:$PATH" SITE_GLOB="$T/home/r/htdocs/*/wp-config.php" bash "$REPO/deploy-core.sh" "$C" --apply > "$T/out" 2>&1; then
+        fail=$((fail + 1)); echo "FAIL: root-eigene Installation muss Exit != 0 liefern"
+    else
+        pass=$((pass + 1))
+    fi
+    check "root-Besitzer: uebersprungen"       has "r.test UEBERSPRUNGEN: wp-config.php gehoert root"
+    check "root-Besitzer: nichts geschrieben"  test ! -e "$T/home/r/htdocs/r.test/wp-content/mu-plugins/sf_core_security.php"
+    rm -rf "$T/home/r"
 else
     echo "(Besitzer-Test uebersprungen: nicht root)"
 fi

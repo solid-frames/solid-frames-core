@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Rollt die MU-Plugins (sf_core_security.php, sf_core_images.php) auf alle gefundenen WordPress-Installationen aus.
 #
-# Aufruf:  ./deploy-core.sh <ref> [--apply]
-#   ref      Commit (7-40 Hex-Zeichen) oder Tag (v1.2.3). Pflicht: ein Branch wie main kann sich
-#            zwischen Vorschau und Ausrollen aendern, ein Commit nicht.
+# Aufruf:  ./deploy-core.sh <commit> [--apply]
+#   commit   vollstaendiger Commit-Hash (40 Hex-Zeichen). Pflicht: Branches und Tags lassen sich
+#            verschieben, ein vollstaendiger Hash nicht (auch kein Praefix-Treffer aus einem Fork).
+#            Hash von main: git ls-remote https://github.com/solid-frames/solid-frames-core main
 #   --apply  tatsaechlich schreiben; ohne diese Option nur Vorschau mit Diff
 #
 # Die Installationen werden bei jedem Lauf automatisch gefunden (keine Liste noetig):
@@ -15,8 +16,12 @@
 #   Ein Symlink, den eine kompromittierte Seite auf das Verzeichnis einer anderen legt,
 #   fuehrt dann zu "Permission denied" statt zu einer fremden Datei.
 # - Installationen mit Symlinks im Pfad zu mu-plugins werden uebersprungen.
-# - Ausgaben aus Dateien der Installationen (Diff, Version) werden von Steuerzeichen
-#   befreit, damit sie das root-Terminal nicht manipulieren koennen.
+# - Installationen, deren wp-config.php root gehoert, werden uebersprungen (sonst liefe
+#   der Schreibpfad als root, Review 2 Fund D).
+# - Gelesen wird ebenfalls als Besitzer, mit Zeitlimit und nur bis 2 MB (Fund C).
+# - Ausgaben aus Dateien der Installationen (Diff, Version) werden von Steuerzeichen und
+#   Unicode-Richtungszeichen befreit, damit sie das root-Terminal nicht manipulieren
+#   oder Text verdreht anzeigen koennen (Fund F).
 set -euo pipefail
 
 REF="${1:-}"
@@ -24,16 +29,27 @@ APPLY="${2:-}"
 SITE_GLOB="${SITE_GLOB:-/home/*/htdocs/*/wp-config.php}"
 FILES=( sf_core_security.php sf_core_images.php )
 
-if ! [[ "$REF" =~ ^[0-9a-f]{7,40}$ || "$REF" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
-  echo "Fehler: Commit (7-40 Hex-Zeichen) oder Tag (v1.2.3) angeben, kein Branch."
-  echo "Aufruf: $0 <commit|tag> [--apply]"
+if ! [[ "$REF" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Fehler: vollstaendigen Commit-Hash (40 Hex-Zeichen) angeben, keinen Branch, Tag oder Kurz-Hash."
+  echo "Aufruf: $0 <commit> [--apply]"
   echo "Aktueller Stand von main: git ls-remote https://github.com/solid-frames/solid-frames-core main"
   exit 1
 fi
 BASE_URL="https://raw.githubusercontent.com/solid-frames/solid-frames-core/${REF}"
 
-# Steuerzeichen entfernen (Tab und Zeilenumbruch bleiben).
-clean() { LC_ALL=C tr -d '\000-\010\013\014\016-\037\177'; }
+# Steuerzeichen (ASCII und C1) sowie unsichtbare Unicode-Richtungs- und Nullbreitenzeichen
+# entfernen. Tab und Zeilenumbruch bleiben, Umlaute auch.
+clean() {
+  LC_ALL=C tr -d '\000-\010\013\014\016-\037\177' |
+    perl -CSD -pe 's/[\x{0080}-\x{009F}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]//g' 2>/dev/null
+}
+
+# Datei einer Installation lesen: als Besitzer, mit Zeitlimit, nur bis MAX_READ Bytes.
+MAX_READ=$((2 * 1024 * 1024))
+read_as() {  # owner cmd...
+  local owner="$1"; shift
+  as_owner "$owner" timeout 20 "$@"
+}
 
 # Befehl als Besitzer der Installation ausfuehren. Laeuft das Skript schon als dieser
 # Benutzer (Tests, CI), direkt; als root per runuser; sonst Abbruch.
@@ -85,6 +101,11 @@ for cfg in "${CONFIGS[@]}"; do
   fi
 
   owner="$(stat -c %U "$site/wp-config.php")"
+  if [ "$owner" = root ] && [ "$(id -u)" -eq 0 ]; then
+    echo "== $site UEBERSPRUNGEN: wp-config.php gehoert root" | clean
+    skipped=$((skipped + 1))
+    continue
+  fi
 
   for name in "${FILES[@]}"; do
     src="$TMPDIR_SF/$name"
@@ -93,12 +114,18 @@ for cfg in "${CONFIGS[@]}"; do
     if [ -L "$dest" ]; then
       echo "== $site/$name: Symlink, wird beim Ausrollen ersetzt" | clean
     elif [ -f "$dest" ]; then
-      if cmp -s "$dest" "$src"; then
+      if read_as "$owner" cmp -s "$dest" "$src"; then
         echo "== $site/$name (aktuell)"
         continue
       fi
-      echo "== $site/$name (vorhanden: $(grep -m1 'Version:' "$dest" | clean || echo 'unbekannt'))"
-      diff -u "$dest" "$src" | clean || true
+      size="$(stat -c %s "$dest")"
+      if [ "$size" -gt "$MAX_READ" ]; then
+        echo "== $site/$name (vorhanden, $size Bytes: zu gross fuer den Diff, wird ersetzt)"
+      else
+        ver="$(read_as "$owner" grep -m1 'Version:' "$dest" | clean || true)"
+        echo "== $site/$name (vorhanden: ${ver:-unbekannt})"
+        read_as "$owner" diff -u "$dest" "$src" | clean || true
+      fi
     else
       echo "== $site/$name (neu)"
     fi
