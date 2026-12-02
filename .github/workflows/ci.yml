@@ -65,11 +65,26 @@ jobs:
           coverage: none
           tools: composer
       - name: WordPress Coding Standards installieren
+        # Versionen mit Sicherheitsfixes: WPCS 3.4.1 (CVE-2026-45293), PHPCSUtils 1.2.3
+        # (CVE-2026-65954), PHPCSExtra 1.5.1, PHPCS 3.13.6 (CVE-2026-67434).
+        # Packagist markiert PHPCS 3.13.6 noch mit PKSA-rdkp-vv9z-mjkg (CVE-2026-67434,
+        # gitblame/hgblame/svnblame-Report). Diese Reports nutzen wir nicht, deshalb wird
+        # nur dieser Hinweis ignoriert, wie in WordPress Core (Changeset 63056).
         run: |
-          composer global config --no-interaction allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+          home="$(composer global config home --quiet)"
+          mkdir -p "$home"
+          cat > "$home/composer.json" <<'JSON'
+          {
+            "config": {
+              "allow-plugins": { "dealerdirect/phpcodesniffer-composer-installer": true },
+              "audit": { "ignore": [ "PKSA-rdkp-vv9z-mjkg", "GHSA-hmqg-cxww-wqhq" ] },
+              "policy": { "advisories": { "ignore-id": [ "PKSA-rdkp-vv9z-mjkg", "GHSA-hmqg-cxww-wqhq" ] } }
+            }
+          }
+          JSON
           composer global require --no-interaction --no-progress \
-            squizlabs/php_codesniffer:3.13.5 wp-coding-standards/wpcs:3.2.0 \
-            phpcsstandards/phpcsutils:1.1.2 phpcsstandards/phpcsextra:1.4.1
+            squizlabs/php_codesniffer:3.13.6 wp-coding-standards/wpcs:3.4.1 \
+            phpcsstandards/phpcsutils:1.2.3 phpcsstandards/phpcsextra:1.5.1
       - name: phpcs
         run: "$(composer global config home --quiet)/vendor/bin/phpcs"
 
