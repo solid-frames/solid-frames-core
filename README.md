@@ -8,7 +8,7 @@
 
 # Solid Frames Core
 
-![Version](https://img.shields.io/badge/version-1.1.1-blue)
+![Version](https://img.shields.io/badge/version-1.2.0-blue)
 ![Type](https://img.shields.io/badge/type-MU--Plugin-informational)
 ![PHP](https://img.shields.io/badge/PHP-%3E%3D7.4-777bb4)
 ![WordPress](https://img.shields.io/badge/WordPress-%3E%3D5.5-21759b)
@@ -110,6 +110,7 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 | Fingerprinting | Entfernt den REST-`Link`-Header und -`<link>` im `<head>`, die oEmbed-Discovery-Links, den Shortlink-Header und ersetzt jedes `?ver=` bei Skripten und Styles (Core, Plugins, Theme) durch einen Hash, der sich bei jedem Update ändert (Cache-Busting bleibt, Versionen sind nicht ablesbar). |
 | Autor-Enumeration | Leitet Autoren-Archivseiten (`is_author()`) mit Priorität vor Cores `redirect_canonical` auf die Startseite um, entfernt Autor-Daten aus oEmbed-Antworten und deaktiviert den User-Sitemap-Provider. |
 | Application Passwords | Standardmäßig deaktiviert. Pro Projekt freischaltbar über `define( 'SF_ALLOW_APP_PASSWORDS', true );` in der `wp-config.php` (z. B. für den Bricks-Builder-MCP). Nur bei Bedarf aktivieren und einen eigenen Benutzer mit minimaler Rolle verwenden. |
+| MCP-Zugang | Application Passwords gelten nur für Routen unter `/wp-json/mcp/`. Für alle anderen REST-Routen (z. B. `wp/v2`, `wp-abilities/v1`, `batch/v1`) gibt es mit einem Application Password `403`. Weitere Routen bei Bedarf per Filter `sf_app_password_routes`. Optional begrenzt `define( 'SF_APP_PASSWORD_USERS', 'sf.agent,michael.agent' );` Application Passwords auf die genannten Benutzer. Jede per Application Password ausgeführte Ability landet als `sf-mcp: user=… ability=…` im PHP-Fehlerlog (ohne Eingaben). |
 | Login-Fehlermeldungen | Vereinheitlicht über einen `authenticate`-Filter auf eine neutrale Meldung, damit keine Rückschlüsse auf gültige Benutzernamen möglich sind. Andere Meldungen (z. B. Passwort-Richtlinie) bleiben sichtbar. |
 | Passwort-Reset-Absicherung | Verrät über `lostpassword_post` nicht, ob ein Benutzername/E-Mail existiert; einheitliche Bestätigungsmeldung unabhängig vom Ergebnis. |
 | Passwort-Richtlinie | Erzwingt mindestens 14 Zeichen (NIST 800-63B: Länge statt erzwungener Komplexität) bei Profiländerungen, Passwort-Resets und Änderungen über die REST-API. |
@@ -146,6 +147,7 @@ Bei jedem Push und Pull Request prüft GitHub (`.github/workflows/ci.yml`) die P
 | Version | Änderungen |
 | --- | --- |
 | Images 1.0.0 | Neue Datei `sf_core_images.php`: AVIF/WebP per `<picture>` statt Content Negotiation im Accept-Header. |
+| 1.2.0 | Application Passwords nur noch für die MCP-Route gültig, optionale Benutzer-Liste `SF_APP_PASSWORD_USERS`, Protokollzeile pro ausgeführter Ability (SOL-141). |
 | 1.1.1 | `?ver=` wird für Plugins und Theme ebenfalls durch einen Hash ersetzt, oEmbed-Discovery-Links und Shortlink-Header entfernt (SOL-143). |
 | 1.1.0 | REST-Index und Namespace-Listen für Gäste gesperrt, MCP-`DELETE` abgewiesen, REST-`Link`-Header/-Tag entfernt, WP-Version in `?ver=` durch Hash ersetzt (Pentest SOL-141/142/143). |
 | 1.0.11 | Deployment-Anleitung (Shell/WP-CLI) in der README ergänzt, Code-Kommentar bereinigt. |

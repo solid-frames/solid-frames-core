@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Solid Frames Core
  * Description: Globale Sicherheits- und Performance-Standards (MU-Plugin).
- * Version: 1.1.1
+ * Version: 1.2.0
  * Author: Solid Frames
  */
 
@@ -120,6 +120,54 @@ add_filter( 'wp_sitemaps_add_provider', function( $provider, $name ) {
 if ( ! defined( 'SF_ALLOW_APP_PASSWORDS' ) || ! SF_ALLOW_APP_PASSWORDS ) {
 	add_filter( 'wp_is_application_passwords_available', '__return_false' );
 }
+
+// ------------------------------------------------------------------------------
+// MCP-Zugang (SOL-141): Application Passwords nur fuer die MCP-Schnittstelle
+// ------------------------------------------------------------------------------
+
+// Optional: nur bestimmte Benutzer duerfen Application Passwords haben und nutzen,
+// z. B. define( 'SF_APP_PASSWORD_USERS', 'sf.agent,michael.agent' ); in der wp-config.php.
+// Fuer alle anderen verschwindet der Bereich im Profil, vorhandene Passwoerter greifen
+// nicht mehr. Ohne Konstante bleibt es wie bisher (alle Benutzer).
+add_filter( 'wp_is_application_passwords_available_for_user', function( $available, $user ) {
+	if ( ! $available || ! defined( 'SF_APP_PASSWORD_USERS' ) || ! $user instanceof WP_User ) {
+		return $available;
+	}
+	$allowed = array_filter( array_map( 'trim', explode( ',', strtolower( (string) SF_APP_PASSWORD_USERS ) ) ) );
+	return in_array( strtolower( $user->user_login ), $allowed, true );
+}, 10, 2 );
+
+// Ein Application Password oeffnet sonst die gesamte REST-API mit den Rechten des
+// Benutzers (auch wp/v2, wp-abilities/v1, batch/v1). Hier nur fuer /mcp/... zulassen.
+// Geprueft wird die Route, wie WordPress sie aufgeloest hat (Gross-/Kleinschreibung,
+// URL-Kodierung und ?rest_route= sind damit abgedeckt). Batch-Anfragen laufen fuer
+// jede Teilanfrage erneut durch rest_pre_dispatch.
+// Weitere Routen bei Bedarf per Filter: add_filter( 'sf_app_password_routes', ... ).
+add_filter( 'rest_pre_dispatch', function( $result, $server, $request ) {
+	if ( null !== $result || ! rest_get_authenticated_app_password() ) {
+		return $result;
+	}
+	$route  = strtolower( '/' . trim( $request->get_route(), '/' ) );
+	$routes = (array) apply_filters( 'sf_app_password_routes', [ '/mcp' ] );
+	foreach ( $routes as $allowed ) {
+		$allowed = strtolower( '/' . trim( (string) $allowed, '/' ) );
+		if ( $route === $allowed || 0 === strpos( $route, $allowed . '/' ) ) {
+			return $result;
+		}
+	}
+	return new WP_Error( 'rest_forbidden', 'Nicht erlaubt.', [ 'status' => 403 ] );
+}, 5, 3 );
+
+// Protokoll: welche Ability hat welcher Benutzer per Application Password ausgefuehrt.
+// Nur Name und Benutzer, keine Eingaben (koennen Inhalte enthalten). Landet im
+// PHP-Fehlerlog der Seite und von dort im zentralen Logging (SOL-132).
+add_action( 'wp_before_execute_ability', function( $ability_name ) {
+	if ( ! function_exists( 'rest_get_authenticated_app_password' ) || ! rest_get_authenticated_app_password() ) {
+		return;
+	}
+	$user = wp_get_current_user();
+	error_log( sprintf( 'sf-mcp: user=%s ability=%s', $user->user_login, (string) $ability_name ) );
+}, 10, 1 );
 
 // Zugangsdaten-Fehler vereinheitlichen (Login, WooCommerce, XML-RPC – alles was
 // wp_authenticate() nutzt). Andere Meldungen (Passwort-Richtlinie, Cookies) bleiben sichtbar.
