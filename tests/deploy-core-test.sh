@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 #
 # deploy-core-test.sh - SOLID FRAMES
-# Version: 1.0 - Stand 2026-11-03 (Einfuehrung, CI)
+# Version: 1.1 - Stand 2026-12-02 (Ref-Pflicht, Symlinks, Steuerzeichen, Besitzer)
 #
 # Prueft deploy-core.sh gegen nachgebaute WordPress-Installationen in einem
 # Wegwerf-Verzeichnis (SITE_GLOB). Der Download von GitHub wird durch die
 # Dateien aus diesem Checkout ersetzt (Ersatz-curl), es gibt also kein Netz.
-# Geprueft wird: Vorschau aendert nichts, --apply legt die MU-Plugins an bzw.
-# ersetzt alte, ein zweiter Lauf meldet "aktuell", ohne Installation Abbruch.
-# Braucht kein root (Besitzer der Testdateien ist der aktuelle Benutzer).
+# Geprueft wird: Ref ist Pflicht (Commit/Tag), Vorschau aendert nichts, --apply legt
+# die MU-Plugins an bzw. ersetzt alte, ein zweiter Lauf meldet "aktuell", ohne
+# Installation Abbruch, Symlinks werden uebersprungen, Steuerzeichen aus Dateien der
+# Installationen erreichen das Terminal nicht.
+# Braucht kein root (Besitzer der Testdateien ist der aktuelle Benutzer). Als root
+# zusaetzlich: Schreiben per runuser als Besitzer der Installation (zwei Testbenutzer).
 #
 # Aufruf:  tests/deploy-core-test.sh
 set -euo pipefail
@@ -32,7 +35,8 @@ chmod +x "$T/bin/curl"
 
 echo "<?php // wp-config" > "$T/home/a/htdocs/a.test/wp-config.php"
 echo "<?php // wp-config" > "$T/home/b/htdocs/b.test/wp-config.php"
-printf '<?php\n/**\n * Version: 0.9\n */\n' > "$T/home/b/htdocs/b.test/wp-content/mu-plugins/sf_core_security.php"
+# Alte Version mit Terminal-Steuerzeichen (ESC) in der Versionszeile
+printf '<?php\n/**\n * Version: 0.9\033[2J\n */\n' > "$T/home/b/htdocs/b.test/wp-content/mu-plugins/sf_core_security.php"
 
 pass=0; fail=0
 check() {
@@ -45,18 +49,28 @@ has() { grep -qF -- "$1" "$T/out"; }
 MU_A="$T/home/a/htdocs/a.test/wp-content/mu-plugins"
 MU_B="$T/home/b/htdocs/b.test/wp-content/mu-plugins"
 
+C=0123456789abcdef0123456789abcdef01234567   # Commit-Ref fuer die Tests
+
+# --- 0. Ref ist Pflicht, Branches werden abgelehnt
+for bad in "" main HEAD "../x"; do
+    if run $bad; then fail=$((fail + 1)); echo "FAIL: Ref '$bad' muss abgelehnt werden"; else pass=$((pass + 1)); fi
+done
+check "ohne Ref: Meldung"                      has "Commit (7-40 Hex-Zeichen) oder Tag"
+check "ohne Ref: nichts geladen"               test ! -s "$T/urls"
+
 # --- 1. Vorschau: nichts schreiben
-run
+run $C
 check "Vorschau: Exit 0"                       test $? = 0
 check "Vorschau: a.test neu"                   has "a.test/sf_core_security.php (neu)"
-check "Vorschau: b.test alte Version erkannt"  has "(vorhanden:  * Version: 0.9)"
+check "Vorschau: b.test alte Version erkannt"  has "(vorhanden:  * Version: 0.9[2J)"
+check "Vorschau: kein ESC im Terminal"         not grep -q $'\033' "$T/out"
 check "Vorschau: Diff angezeigt"               has "+ * Version:"
 check "Vorschau: nichts angelegt"              test ! -e "$MU_A"
 check "Vorschau: alte Datei unveraendert"      grep -q 'Version: 0.9' "$MU_B/sf_core_security.php"
-check "Download von main"                      grep -q '/solid-frames-core/main/sf_core_security.php$' "$T/urls"
+check "Download vom Commit"                    grep -q "/solid-frames-core/$C/sf_core_security.php$" "$T/urls"
 
 # --- 2. --apply: ausrollen
-run main --apply
+run $C --apply
 for f in sf_core_security.php sf_core_images.php; do
     check "apply: a.test $f wie im Repo"       cmp -s "$REPO/$f" "$MU_A/$f"
     check "apply: b.test $f wie im Repo"       cmp -s "$REPO/$f" "$MU_B/$f"
@@ -65,7 +79,7 @@ done
 check "apply: meldet ausgerollt"               has "ausgerollt (Besitzer:"
 
 # --- 3. zweiter Lauf: alles aktuell
-run main --apply
+run $C --apply
 check "2. Lauf: aktuell"                       test "$(grep -c '(aktuell)' "$T/out")" = 4
 check "2. Lauf: nichts ausgerollt"             not has "ausgerollt"
 
@@ -75,12 +89,56 @@ run v1.2.3
 check "Ref in der URL"                         grep -q '/solid-frames-core/v1.2.3/sf_core_images.php$' "$T/urls"
 
 # --- 5. keine Installation gefunden
-if PATH="$T/bin:$PATH" SITE_GLOB="$T/nichts/*/wp-config.php" bash "$REPO/deploy-core.sh" > "$T/out" 2>&1; then
+if PATH="$T/bin:$PATH" SITE_GLOB="$T/nichts/*/wp-config.php" bash "$REPO/deploy-core.sh" "$C" > "$T/out" 2>&1; then
     fail=$((fail + 1)); echo "FAIL: ohne Installation muss Exit != 0 kommen"
 else
     pass=$((pass + 1))
 fi
 check "ohne Installation: Meldung"             has "keine Installation gefunden"
+
+# --- 6. Symlink-Angriff (Audit Fund 9): Seite c legt mu-plugins als Link auf b's Verzeichnis
+mkdir -p "$T/home/c/htdocs/c.test/wp-content"
+echo "<?php // wp-config" > "$T/home/c/htdocs/c.test/wp-config.php"
+ln -s "$MU_B" "$T/home/c/htdocs/c.test/wp-content/mu-plugins"
+printf '<?php\n/**\n * Version: 0.1\n */\n' > "$MU_B/sf_core_images.php"   # b braucht ein Update
+if run $C --apply; then fail=$((fail + 1)); echo "FAIL: Symlink muss Exit != 0 liefern"; else pass=$((pass + 1)); fi
+check "Symlink: c uebersprungen"               has "c.test UEBERSPRUNGEN: $T/home/c/htdocs/c.test/wp-content/mu-plugins ist ein Symlink"
+check "Symlink: Hinweis am Ende"               has "1 Installation(en) uebersprungen"
+check "Symlink: b trotzdem aktualisiert"       cmp -s "$REPO/sf_core_images.php" "$MU_B/sf_core_images.php"
+check "Symlink: b nur einmal geschrieben"      test "$(grep -c 'b.test/sf_core_images.php (vorhanden' "$T/out")" = 1
+rm "$T/home/c/htdocs/c.test/wp-content/mu-plugins"
+
+# --- 7. mu-plugins ausserhalb der Installation (Link weiter oben im Pfad)
+ln -s "$T/home/b/htdocs/b.test/wp-content" "$T/home/c/htdocs/c.test/wp-content2"
+rmdir "$T/home/c/htdocs/c.test/wp-content"
+mv "$T/home/c/htdocs/c.test/wp-content2" "$T/home/c/htdocs/c.test/wp-content"
+if run $C --apply; then fail=$((fail + 1)); echo "FAIL: wp-content-Link muss Exit != 0 liefern"; else pass=$((pass + 1)); fi
+check "wp-content-Link: c uebersprungen"       has "c.test UEBERSPRUNGEN: $T/home/c/htdocs/c.test/wp-content ist ein Symlink"
+rm "$T/home/c/htdocs/c.test/wp-content"; rm -r "$T/home/c"
+
+# --- 8. Nur als root: Schreiben als Besitzer der Installation per runuser
+if [ "$(id -u)" -eq 0 ] && command -v useradd >/dev/null; then
+    for u in sfdeploytesta sfdeploytestb; do id "$u" >/dev/null 2>&1 || useradd -M -s /usr/sbin/nologin "$u"; done
+    chmod 755 "$T" "$T/home"
+    mkdir -p "$T/home/x/htdocs/x.test/wp-content/mu-plugins" "$T/home/y/htdocs/y.test/wp-content/mu-plugins"
+    echo "<?php // wp-config" > "$T/home/x/htdocs/x.test/wp-config.php"
+    echo "<?php // wp-config" > "$T/home/y/htdocs/y.test/wp-config.php"
+    chown -R sfdeploytesta: "$T/home/x"; chown -R sfdeploytestb: "$T/home/y"
+    chmod -R go-w "$T/home/x" "$T/home/y"
+    PATH="$T/bin:$PATH" SITE_GLOB="$T/home/[xy]/htdocs/*/wp-config.php" bash "$REPO/deploy-core.sh" "$C" --apply > "$T/out" 2>&1 || true
+    check "root: x gehoert sfdeploytesta"      test "$(stat -c %U "$T/home/x/htdocs/x.test/wp-content/mu-plugins/sf_core_security.php")" = sfdeploytesta
+    check "root: y gehoert sfdeploytestb"      test "$(stat -c %U "$T/home/y/htdocs/y.test/wp-content/mu-plugins/sf_core_security.php")" = sfdeploytestb
+    # Kern des Fixes: als Besitzer von x kann man nicht in y's Verzeichnis schreiben
+    if runuser -u sfdeploytesta -- install -m 644 "$REPO/sf_core_images.php" "$T/home/y/htdocs/y.test/wp-content/mu-plugins/probe.php" 2>/dev/null; then
+        fail=$((fail + 1)); echo "FAIL: x darf nicht in y schreiben"
+    else
+        pass=$((pass + 1))
+    fi
+    rm -rf "$T/home/x" "$T/home/y"
+    for u in sfdeploytesta sfdeploytestb; do userdel "$u" 2>/dev/null || true; done
+else
+    echo "(Besitzer-Test uebersprungen: nicht root)"
+fi
 
 echo
 echo "$pass bestanden, $fail fehlgeschlagen"

@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<!--
+  PHPCS fuer Solid Frames Core (Audit 2026-12-02, Fund 8).
+  Basis: WordPress-Extra inkl. aller WordPress.Security-Sniffs (Escaping, Sanitizing,
+  Nonces, SQL). Ausgenommen sind nur reine Formatierungsregeln, damit die CI auf
+  Inhalt prueft und nicht auf Einrueckung. Neue Ausnahmen nur mit Begruendung.
+  Lokal: phpcs   (findet diese Datei automatisch)
+-->
+<ruleset name="Solid Frames Core">
+	<file>.</file>
+	<exclude-pattern>/tests/*</exclude-pattern>
+	<exclude-pattern>/vendor/*</exclude-pattern>
+	<arg name="extensions" value="php"/>
+	<arg value="sp"/>
+
+	<config name="minimum_wp_version" value="6.2"/>
+	<config name="testVersion" value="7.4-"/>
+
+	<rule ref="WordPress-Extra">
+		<!-- Formatierung: Mehrzeilige Aufrufe/Closures, Kurzschreibweise [] fuer Arrays -->
+		<exclude name="PEAR.Functions.FunctionCallSignature"/>
+		<exclude name="Squiz.Functions.MultiLineFunctionDeclaration"/>
+		<exclude name="Universal.Arrays.DisallowShortArraySyntax"/>
+		<exclude name="Generic.ControlStructures.InlineControlStructure"/>
+		<exclude name="Generic.Formatting.DisallowMultipleStatements"/>
+		<exclude name="Squiz.WhiteSpace.SuperfluousWhitespace"/>
+		<exclude name="WordPress.Arrays.ArrayDeclarationSpacing"/>
+		<!-- MU-Plugins heissen sf_core_*.php (Unterstrich), nicht sf-core-*.php -->
+		<exclude name="WordPress.Files.FileName"/>
+	</rule>
+
+</ruleset>

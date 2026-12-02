@@ -176,11 +176,14 @@ add_filter( 'the_content', function( $content ) {
 		return $content;
 	}
 
-	return preg_replace_callback(
+	$out = preg_replace_callback(
 		'~<picture\b.*?</picture>|<img\b[^>]*>~is',
 		function( $m ) {
 			return 0 === stripos( $m[0], '<picture' ) ? $m[0] : sf_core_picture_wrap_img( $m[0] );
 		},
 		$content
 	);
+	// Bei Regex-Fehler (z. B. Backtrack-Limit bei <picture> ohne </picture>) liefert
+	// preg_replace_callback null. Dann den Inhalt unveraendert lassen statt leeren (Fund 1).
+	return null === $out ? $content : $out;
 }, 13 );
