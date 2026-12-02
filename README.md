@@ -13,12 +13,9 @@
 ![PHP](https://img.shields.io/badge/PHP-%3E%3D7.4-777bb4)
 ![WordPress](https://img.shields.io/badge/WordPress-%3E%3D5.5-21759b)
 
-WordPress MU-Plugins (Must-Use) mit globalen Sicherheits- und Performance-Standards für Solid-Frames-Projekte. Zwei Dateien, unabhängig voneinander nutzbar:
+WordPress MU-Plugin (Must-Use) mit globalen Sicherheits- und Performance-Standards für Solid-Frames-Projekte: `sf_core_security.php` (Sicherheit, Hardening, Kommentare, Workflow).
 
-| Datei | Zweck |
-| --- | --- |
-| `sf_core_security.php` | Sicherheit, Hardening, Kommentare, Workflow |
-| `sf_core_images.php` | AVIF/WebP per `<picture>` für Uploads |
+AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_delivery-v2.conf` in `cloudpanel-wp-vhost`, Auswahl über den `Accept`-Header) und Cloudflare (Cache Rule „Bilder je Format getrennt cachen“, SOL-126) für alle Seiten aus, ohne das HTML zu ändern. Das frühere `sf_core_images.php` (`<picture>`-Wrapper) ist deshalb entfernt, siehe [Bilder](#bilder).
 
 ## Inhaltsverzeichnis
 
@@ -28,19 +25,18 @@ WordPress MU-Plugins (Must-Use) mit globalen Sicherheits- und Performance-Standa
 - [Funktionen](#funktionen)
   - [Funktionalität & Workflow](#funktionalität--workflow)
   - [Sicherheit & Hardening](#sicherheit--hardening)
-  - [Bilder](#bilder-sf_core_imagesphp)
+  - [Bilder](#bilder)
   - [Kommentare](#kommentare)
 - [Changelog](#changelog)
 
 ## Installation
 
-Die Dateien `sf_core_security.php` und `sf_core_images.php` in das Verzeichnis `wp-content/mu-plugins/` der WordPress-Installation kopieren.
+Die Datei `sf_core_security.php` in das Verzeichnis `wp-content/mu-plugins/` der WordPress-Installation kopieren.
 
 ```
 wp-content/
 └── mu-plugins/
-    ├── sf_core_security.php
-    └── sf_core_images.php
+    └── sf_core_security.php
 ```
 
 MU-Plugins werden automatisch aktiviert, ein manuelles Aktivieren im Plugin-Bereich ist nicht nötig oder möglich.
@@ -51,10 +47,8 @@ MU-Plugins werden automatisch aktiviert, ein manuelles Aktivieren im Plugin-Bere
 
 ```bash
 mkdir -p wp-content/mu-plugins
-for f in sf_core_security.php sf_core_images.php; do
-  curl -fsSL -o "wp-content/mu-plugins/$f" \
-    "https://raw.githubusercontent.com/solid-frames/solid-frames-core/main/$f"
-done
+curl -fsSL -o wp-content/mu-plugins/sf_core_security.php \
+  "https://raw.githubusercontent.com/solid-frames/solid-frames-core/main/sf_core_security.php"
 ```
 
 Ein Update funktioniert mit demselben Befehl. Für reproduzierbare Rollouts statt `main` einen Tag oder Commit-Hash in der URL verwenden. Das Repository ist öffentlich, ein Token ist nicht nötig.
@@ -96,8 +90,6 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 | --- | --- |
 | WordPress | ≥ 5.5 (wegen `wp_sitemaps_add_provider`) |
 | PHP | ≥ 7.4, mit `mbstring`-Extension |
-| WordPress für `sf_core_images.php` | ≥ 6.2 (`WP_HTML_Tag_Processor`), sonst bleibt die Datei wirkungslos |
-| Bildvarianten | `<name>.jpg.avif` / `<name>.jpg.webp` neben dem Original, z. B. aus `agency_converter.sh` |
 
 ## Funktionen
 
@@ -127,18 +119,15 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 | Passwort-Reset-Absicherung | Verrät über `lostpassword_post` nicht, ob ein Benutzername/E-Mail existiert; einheitliche Bestätigungsmeldung unabhängig vom Ergebnis. |
 | Passwort-Richtlinie | Erzwingt mindestens 14 Zeichen (NIST 800-63B: Länge statt erzwungener Komplexität) bei Profiländerungen, Passwort-Resets und Änderungen über die REST-API. |
 
-### Bilder (`sf_core_images.php`)
+### Bilder
 
-Eigene Datei, wird von `deploy-core.sh` zusammen mit `sf_core_security.php` ausgerollt. Voraussetzung: WordPress ≥ 6.2 (`WP_HTML_Tag_Processor`), sonst bleibt alles wie es ist.
+`sf_core_images.php` gibt es nicht mehr (entfernt 2026-12-02). Es hat `<img>` aus den Uploads in `<picture>` mit `<source>` für `.jpg.avif`/`.jpg.webp` verpackt. Gedacht war das als Ersatz für die Auswahl per `Accept`-Header, weil Cloudflare früher nur eine Fassung pro URL cachte. Seit der Cache Rule mit Vary auf `Accept` (SOL-126) cacht Cloudflare AVIF, WebP und Original getrennt; nginx liefert unter derselben URL das passende Format, auch für CSS-Hintergründe. Der `<picture>`-Wrapper war damit doppelt und hat das HTML verändert (Selektoren wie `.eltern > img` griffen nicht mehr).
 
-| Funktion | Beschreibung |
-| --- | --- |
-| `<picture>` für Uploads | Setzt vor jedes `<img>` aus `wp-content/uploads/` (JPG/PNG) `<source type="image/avif">` und `<source type="image/webp">`, sofern neben der Datei `<name>.jpg.avif` bzw. `<name>.jpg.webp` liegt (Endung wird angehängt, so wie `agency_converter.sh` sie erzeugt). Das `<img>` bleibt unverändert als Fallback. |
-| Alles oder nichts pro Format | Fehlt die Variante für eine einzige Größe im `srcset`, wird das Format für dieses Bild ausgelassen. |
-| Wo es greift | `wp_get_attachment_image()` (Beitragsbilder, Bricks-Bild-Element) und `<img>` in `the_content`. Nicht im Admin, in Feeds, in REST-Antworten und im Bricks-Builder. |
-| Abschalten | `define( 'SF_DISABLE_PICTURE', true );` in der `wp-config.php` oder `add_filter( 'sf_core_picture_enabled', '__return_false' );` |
+`deploy-core.sh` verteilt die Datei nicht mehr. Liegt sie noch in einem `mu-plugins`-Verzeichnis, meldet das Skript sie als `VERALTET`; dann von Hand löschen, z. B. als Site-Benutzer:
 
-Nicht erfasst: CSS-Hintergrundbilder und Bilder, die ein Plugin ohne die genannten Hooks direkt ausgibt. Selektoren wie `.eltern > img` greifen durch den `<picture>`-Wrapper nicht mehr.
+```bash
+rm wp-content/mu-plugins/sf_core_images.php
+```
 
 ### Kommentare
 
@@ -152,7 +141,7 @@ Nicht erfasst: CSS-Hintergrundbilder und Bilder, die ein Plugin ohne die genannt
 
 Bei jedem Push und Pull Request prüft GitHub (`.github/workflows/ci.yml`):
 
-- PHP-Syntax beider MU-Plugins (PHP 8.3 und 8.5)
+- PHP-Syntax des MU-Plugins (PHP 8.3 und 8.5)
 - PHPCS mit WordPress-Extra inkl. aller Sicherheitsregeln (`.phpcs.xml.dist`, ohne reine Formatierungsregeln)
 - `deploy-core.sh` mit shellcheck und `tests/deploy-core-test.sh` (nachgebaute Installationen, kein Netz), einmal als normaler Benutzer und einmal als root (dann zusätzlich: Schreiben als Site-Besitzer mit zwei Testbenutzern)
 - Geheimnis-Scan mit gitleaks (Binary per Prüfsumme geprüft)
@@ -165,6 +154,7 @@ Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 
 | Version | Änderungen |
 | --- | --- |
+| Images entfernt | `sf_core_images.php` gelöscht, `deploy-core.sh` rollt nur noch `sf_core_security.php` aus und meldet die alte Datei als `VERALTET`. AVIF/WebP kommen über nginx und die Cloudflare Cache Rule (SOL-126). |
 | Images 1.0.0 | Neue Datei `sf_core_images.php`: AVIF/WebP per `<picture>` statt Content Negotiation im Accept-Header. |
 | 1.3.2 | Review 3: `deploy-core.sh` bricht bei ungültigem UTF-8 in Pfaden nicht mehr still ab (Fund H), alle Pfad-Ausgaben laufen durch den Filter. Agent-Benutzer dürfen immer Application Passwords nutzen, auch ohne Eintrag in `SF_APP_PASSWORD_USERS`. |
 | 1.3.1 | Review 2: Login-Maske und „Passwort vergessen“ verraten nicht mehr, welche Namen Agent-Konten sind (gleiche Meldung und Laufzeit wie bei falschem Passwort bzw. unbekanntem Benutzer). `deploy-core.sh`: nur noch vollständiger Commit-Hash, root-eigene Installationen werden übersprungen, Lesen als Besitzer mit Zeitlimit und Größengrenze, Unicode-Richtungszeichen werden aus Ausgaben entfernt. |
@@ -179,4 +169,4 @@ Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 | 1.0.8 | Autor-Enumeration über Hook-Priorität, oEmbed- und Sitemap-Filter geschlossen; Login-Fehler über `authenticate`-Filter vereinheitlicht; Passwort-Reset-Enumeration über `lostpassword_post` geschlossen; Passwort-Längenprüfung korrigiert (`mb_strlen` statt `strlen`). |
 | 1.0.7 | Ausgangsstand. |
 
-Aktuelle Version: siehe Header der jeweiligen Datei (`Version:`-Feld). Das Badge oben gilt für `sf_core_security.php`; `sf_core_images.php` hat eine eigene Versionierung (Zeilen „Images …“).
+Aktuelle Version: siehe Header von `sf_core_security.php` (`Version:`-Feld) bzw. das Badge oben.
