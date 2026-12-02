@@ -3,8 +3,11 @@
 # Laeuft automatisch bei jedem Push auf main und bei jedem Pull Request.
 # Von Hand starten: GitHub -> Actions -> CI -> "Run workflow".
 #
-# Wichtig: deploy-core.sh rollt standardmaessig den Stand von main aus.
-# Ein roter Haken auf main heisst deshalb: NICHT ausrollen, erst reparieren.
+# Wichtig: deploy-core.sh rollt einen Commit oder Tag aus. Ein roter Haken auf
+# diesem Commit heisst: NICHT ausrollen, erst reparieren.
+#
+# Actions sind per Commit-SHA eingebunden (Kommentar = Version), gitleaks per
+# Pruefsumme. Aktualisieren: neue SHA/Pruefsumme eintragen (Audit 2026-12-02, Fund 12).
 
 name: CI
 
@@ -31,8 +34,8 @@ jobs:
       matrix:
         php: ["8.3", "8.5"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: ${{ matrix.php }}
           coverage: none
@@ -43,18 +46,46 @@ jobs:
     name: deploy-core.sh (Test + shellcheck)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: shellcheck
         run: shellcheck -S warning deploy-core.sh tests/*.sh
       - name: tests/deploy-core-test.sh
         run: bash tests/deploy-core-test.sh
+      - name: tests/deploy-core-test.sh als root (Schreiben per runuser als Site-Besitzer)
+        run: sudo bash tests/deploy-core-test.sh
+
+  phpcs:
+    name: PHPCS (WordPress-Extra)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: "8.3"
+          coverage: none
+          tools: composer
+      - name: WordPress Coding Standards installieren
+        run: |
+          composer global config --no-interaction allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+          composer global require --no-interaction --no-progress \
+            squizlabs/php_codesniffer:3.13.5 wp-coding-standards/wpcs:3.2.0 \
+            phpcsstandards/phpcsutils:1.1.2 phpcsstandards/phpcsextra:1.4.1
+      - name: phpcs
+        run: "$(composer global config home --quiet)/vendor/bin/phpcs"
 
   secrets:
     name: Geheimnis-Scan (gitleaks)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: gitleaks
-        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --redact --verbose
+        env:
+          GITLEAKS_VERSION: 8.28.0
+          GITLEAKS_SHA256: a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
+        run: |
+          curl -fsSL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
+          tar xzf gitleaks.tgz gitleaks
+          ./gitleaks git . --redact --verbose

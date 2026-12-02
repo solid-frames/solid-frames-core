@@ -8,7 +8,7 @@
 
 # Solid Frames Core
 
-![Version](https://img.shields.io/badge/version-1.2.0-blue)
+![Version](https://img.shields.io/badge/version-1.2.1-blue)
 ![Type](https://img.shields.io/badge/type-MU--Plugin-informational)
 ![PHP](https://img.shields.io/badge/PHP-%3E%3D7.4-777bb4)
 ![WordPress](https://img.shields.io/badge/WordPress-%3E%3D5.5-21759b)
@@ -61,14 +61,23 @@ Ein Update funktioniert mit demselben Befehl. Für reproduzierbare Rollouts stat
 
 #### Mehrere Seiten auf einmal
 
-Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt beide Dateien in der gewünschten Version, prüft sie mit `php -l`, zeigt pro Seite den Diff zur vorhandenen Datei und schreibt sie bei `--apply` mit dem Besitzer der Installation. Unveränderte Seiten werden übersprungen. Es legt keine Sicherungskopien an.
+Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt beide Dateien in der angegebenen Version, prüft sie mit `php -l`, zeigt pro Seite den Diff zur vorhandenen Datei und schreibt sie bei `--apply` als Besitzer der Installation. Unveränderte Seiten werden übersprungen. Es legt keine Sicherungskopien an.
 
 ```bash
-./deploy-core.sh main            # Vorschau, ändert nichts
-./deploy-core.sh main --apply    # ausrollen
+git ls-remote https://github.com/solid-frames/solid-frames-core main   # Commit von main
+./deploy-core.sh <commit>            # Vorschau, ändert nichts
+./deploy-core.sh <commit> --apply    # ausrollen
 ```
 
-Die Installationen werden bei jedem Lauf automatisch unter `/home/*/htdocs/*/wp-config.php` gefunden, es wird keine Liste gespeichert. Ein anderes Muster lässt sich mit `SITE_GLOB='/pfad/*/wp-config.php'` angeben. Für reproduzierbare Rollouts statt `main` einen Tag oder Commit angeben.
+Als Version ist ein Commit (7–40 Hex-Zeichen) oder ein Tag (`v1.2.3`) Pflicht, Branches wie `main` werden abgelehnt: ein Branch kann sich zwischen Vorschau und Ausrollen ändern.
+
+Die Installationen werden bei jedem Lauf automatisch unter `/home/*/htdocs/*/wp-config.php` gefunden, es wird keine Liste gespeichert. Ein anderes Muster lässt sich mit `SITE_GLOB='/pfad/*/wp-config.php'` angeben.
+
+Sicherheit (Audit 2026-12-02):
+
+- Geschrieben wird per `runuser` als Besitzer der jeweiligen Installation, nicht als root. Legt eine kompromittierte Seite einen Symlink auf das Verzeichnis einer anderen, scheitert der Schreibversuch an den Dateirechten.
+- Installationen mit einem Symlink im Pfad (`<site>`, `wp-config.php`, `wp-content`, `wp-content/mu-plugins`) oder mit `mu-plugins` außerhalb der Installation werden übersprungen. Das Skript endet dann mit Exit-Code 2 und nennt die Seiten.
+- Ausgaben aus Dateien der Installationen (Diff, Versionszeile) werden von Steuerzeichen befreit, damit sie das root-Terminal nicht manipulieren können.
 
 Installierte Version prüfen:
 
@@ -138,15 +147,23 @@ Nicht erfasst: CSS-Hintergrundbilder und Bilder, die ein Plugin ohne die genannt
 
 ## Tests
 
-Bei jedem Push und Pull Request prüft GitHub (`.github/workflows/ci.yml`) die PHP-Syntax beider MU-Plugins (PHP 8.3 und 8.5), `deploy-core.sh` mit shellcheck und mit `tests/deploy-core-test.sh` (nachgebaute Installationen, kein Netz), dazu ein Geheimnis-Scan. Lokal: `bash tests/deploy-core-test.sh`.
+Bei jedem Push und Pull Request prüft GitHub (`.github/workflows/ci.yml`):
 
-`deploy-core.sh` rollt standardmäßig `main` aus. Zeigt GitHub bei `main` einen roten Haken, nicht ausrollen.
+- PHP-Syntax beider MU-Plugins (PHP 8.3 und 8.5)
+- PHPCS mit WordPress-Extra inkl. aller Sicherheitsregeln (`.phpcs.xml.dist`, ohne reine Formatierungsregeln)
+- `deploy-core.sh` mit shellcheck und `tests/deploy-core-test.sh` (nachgebaute Installationen, kein Netz), einmal als normaler Benutzer und einmal als root (dann zusätzlich: Schreiben als Site-Besitzer mit zwei Testbenutzern)
+- Geheimnis-Scan mit gitleaks (Binary per Prüfsumme geprüft)
+
+Die Actions sind per Commit-SHA eingebunden, nicht per Tag. Lokal: `bash tests/deploy-core-test.sh` (als root mit Besitzer-Test) und `phpcs`.
+
+Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 
 ## Changelog
 
 | Version | Änderungen |
 | --- | --- |
 | Images 1.0.0 | Neue Datei `sf_core_images.php`: AVIF/WebP per `<picture>` statt Content Negotiation im Accept-Header. |
+| 1.2.1 | Audit 2026-12-02: `the_content` liefert bei Regex-Fehler den Originalinhalt statt eines leeren (Fund 1). Passwort als Array beim Profil/Reset führt zu Fehlermeldung statt TypeError (Fund 2). Versions-Maskierung mit `wp_hash()` statt `md5` ohne Salt (Fund 5). Entscheidungen zu deutschen Texten und `vcf`-Upload dokumentiert (Funde 4, 6). `deploy-core.sh`: Commit/Tag Pflicht, Schreiben als Site-Besitzer, Symlinks werden übersprungen, Ausgaben ohne Steuerzeichen (Funde 9–11). CI: PHPCS, Actions per SHA, gitleaks per Prüfsumme (Funde 8, 12). |
 | 1.2.0 | Application Passwords nur noch für die MCP-Route gültig, optionale Benutzer-Liste `SF_APP_PASSWORD_USERS`, Protokollzeile pro ausgeführter Ability (SOL-141). |
 | 1.1.1 | `?ver=` wird für Plugins und Theme ebenfalls durch einen Hash ersetzt, oEmbed-Discovery-Links und Shortlink-Header entfernt (SOL-143). |
 | 1.1.0 | REST-Index und Namespace-Listen für Gäste gesperrt, MCP-`DELETE` abgewiesen, REST-`Link`-Header/-Tag entfernt, WP-Version in `?ver=` durch Hash ersetzt (Pentest SOL-141/142/143). |

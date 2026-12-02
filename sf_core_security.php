@@ -2,8 +2,13 @@
 /**
  * Plugin Name: Solid Frames Core
  * Description: Globale Sicherheits- und Performance-Standards (MU-Plugin).
- * Version: 1.2.0
+ * Version: 1.2.1
  * Author: Solid Frames
+ *
+ * Texte (Login-Meldungen, Fehler) stehen bewusst auf Deutsch ohne Uebersetzungs-
+ * funktionen: alle Seiten, auf denen das Plugin laeuft, sind deutschsprachig.
+ * Kommt eine mehrsprachige Seite dazu, die Texte mit __() und Text Domain 'sf-core'
+ * versehen (Audit 2026-12-02, Fund 4).
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -14,6 +19,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 // 1. FUNKTIONALITÄT & WORKFLOW
 // ==============================================================================
 
+// vCard-Upload (.vcf) fuer alle Rollen mit upload_files, bewusst: Kontaktdaten zum Download,
+// z. B. auf 7hills-consulting.de. Reiner Text, wird nicht ausgefuehrt (Audit-Fund 6).
 add_filter( 'upload_mimes', function( $mimes ) {
 	$mimes['vcf'] = 'text/vcard';
 	return $mimes;
@@ -89,8 +96,9 @@ function sf_mask_wp_version( $src ) {
 	}
 	parse_str( (string) wp_parse_url( $src, PHP_URL_QUERY ), $query );
 	if ( isset( $query['ver'] ) && is_string( $query['ver'] ) && '' !== $query['ver'] ) {
-		$salt = defined( 'NONCE_SALT' ) ? NONCE_SALT : '';
-		return add_query_arg( 'ver', substr( md5( $query['ver'] . $salt ), 0, 8 ), $src );
+		// wp_hash() nutzt immer ein Salt (notfalls von WordPress in der DB erzeugt). Ein
+		// md5 ohne Salt liesse sich per Tabelle auf die WP-Version zurueckrechnen (Fund 5).
+		return add_query_arg( 'ver', substr( wp_hash( $query['ver'] ), 0, 8 ), $src );
 	}
 	return $src;
 }
@@ -166,6 +174,8 @@ add_action( 'wp_before_execute_ability', function( $ability_name ) {
 		return;
 	}
 	$user = wp_get_current_user();
+	// Bewusst: Protokollzeile fuer das zentrale Logging, keine Debug-Ausgabe.
+	// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 	error_log( sprintf( 'sf-mcp: user=%s ability=%s', $user->user_login, (string) $ability_name ) );
 }, 10, 1 );
 
@@ -195,7 +205,9 @@ add_action( 'lostpassword_post', function( $errors, $user_data ) {
 
 // 2. Standard-Nachricht auf der Bestätigungsseite überschreiben
 add_filter( 'login_message', function( $message ) {
-	if ( isset( $_GET['checkemail'] ) && 'confirm' === $_GET['checkemail'] ) {
+	// Nur Anzeige eines festen Textes, keine Aenderung: kein Nonce noetig (Fund 3).
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	if ( isset( $_GET['checkemail'] ) && 'confirm' === sanitize_key( wp_unslash( $_GET['checkemail'] ) ) ) {
 		$custom_text = 'Sofern ein Konto mit diesen Angaben existiert, wird in Kürze eine E-Mail zum Zurücksetzen des Passworts versendet.';
 		return '<p class="message">' . esc_html( $custom_text ) . '</p>';
 	}
@@ -206,22 +218,30 @@ add_filter( 'login_message', function( $message ) {
 
 // NIST 800-63B: Laenge schlaegt erzwungene Komplexitaet, daher nur Mindestlaenge pruefen.
 function sf_password_too_short( $password ) {
-	return mb_strlen( $password ) < 14;
+	return is_string( $password ) && mb_strlen( $password ) < 14;
 }
 
-// $update: user_profile_update_errors uebergibt hier ein bool (Update ja/nein),
-// validate_password_reset uebergibt stattdessen $user - beides ungenutzt.
-function sf_enforce_password_security( $errors, $update ) {
-	$password = ( isset( $_POST['pass1'] ) && trim( wp_unslash( $_POST['pass1'] ) ) ) ? trim( wp_unslash( $_POST['pass1'] ) ) : null;
+// user_profile_update_errors und validate_password_reset uebergeben als zweites Argument
+// ein bool bzw. $user, beides wird nicht gebraucht. Den Nonce prueft WordPress selbst,
+// bevor diese Hooks laufen (profile.php bzw. wp-login.php?action=rp).
+function sf_enforce_password_security( $errors ) {
+	// phpcs:ignore WordPress.Security.NonceVerification.Missing
+	$raw = isset( $_POST['pass1'] ) ? wp_unslash( $_POST['pass1'] ) : null;
+	if ( null !== $raw && ! is_string( $raw ) ) {
+		// pass1[]=... wuerde sonst in trim() einen TypeError ausloesen (Fund 2).
+		$errors->add( 'pass', '<strong>FEHLER</strong>: Ungültiges Passwort.' );
+		return $errors;
+	}
+	$password = is_string( $raw ) ? trim( $raw ) : '';
 
-	if ( $password && sf_password_too_short( $password ) ) {
+	if ( '' !== $password && sf_password_too_short( $password ) ) {
 		$errors->add( 'pass', '<strong>FEHLER</strong>: Das Passwort muss mindestens 14 Zeichen lang sein.' );
 	}
 
 	return $errors;
 }
-add_action( 'user_profile_update_errors', 'sf_enforce_password_security', 10, 2 );
-add_action( 'validate_password_reset', 'sf_enforce_password_security', 10, 2 );
+add_action( 'user_profile_update_errors', 'sf_enforce_password_security', 10, 1 );
+add_action( 'validate_password_reset', 'sf_enforce_password_security', 10, 1 );
 
 // Gleiche Regel auch bei Passwortaenderung ueber die REST-API (/wp/v2/users/...) durchsetzen.
 add_filter( 'rest_pre_insert_user', function( $prepared_user, $request ) {
@@ -240,7 +260,7 @@ add_filter( 'rest_pre_insert_user', function( $prepared_user, $request ) {
 add_action( 'admin_init', function () {
 	global $pagenow;
 	
-	if ( $pagenow === 'edit-comments.php' ) {
+	if ( 'edit-comments.php' === $pagenow ) {
 		wp_safe_redirect( admin_url() );
 		exit;
 	}
