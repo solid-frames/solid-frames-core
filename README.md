@@ -8,7 +8,7 @@
 
 # Solid Frames Core
 
-![Version](https://img.shields.io/badge/version-1.3.1-blue)
+![Version](https://img.shields.io/badge/version-1.3.2-blue)
 ![Type](https://img.shields.io/badge/type-MU--Plugin-informational)
 ![PHP](https://img.shields.io/badge/PHP-%3E%3D7.4-777bb4)
 ![WordPress](https://img.shields.io/badge/WordPress-%3E%3D5.5-21759b)
@@ -79,7 +79,7 @@ Sicherheit (Audit 2026-12-02):
 - Installationen mit einem Symlink im Pfad (`<site>`, `wp-config.php`, `wp-content`, `wp-content/mu-plugins`) oder mit `mu-plugins` außerhalb der Installation werden übersprungen. Das Skript endet dann mit Exit-Code 2 und nennt die Seiten.
 - Installationen, deren `wp-config.php` root gehört, werden übersprungen, sonst liefe der Schreibpfad als root.
 - Auch gelesen wird als Besitzer der Installation, mit Zeitlimit. Dateien über 2 MB werden ohne Diff ersetzt.
-- Ausgaben aus Dateien der Installationen (Diff, Versionszeile) werden von Steuerzeichen und unsichtbaren Unicode-Richtungszeichen (z. B. U+202E) befreit, damit sie das root-Terminal nicht manipulieren oder Text verdreht anzeigen können.
+- Alle Ausgaben mit Pfaden oder Inhalten der Installationen (Seitenpfad, Diff, Versionszeile) werden von Steuerzeichen und unsichtbaren Unicode-Richtungszeichen (z. B. U+202E) befreit, damit sie das root-Terminal nicht manipulieren oder Text verdreht anzeigen können. Bytes, die kein gültiges UTF-8 sind, werden als `?` ausgegeben, das Skript läuft weiter.
 
 Installierte Version prüfen:
 
@@ -122,7 +122,7 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 | Autor-Enumeration | Leitet Autoren-Archivseiten (`is_author()`) mit Priorität vor Cores `redirect_canonical` auf die Startseite um, entfernt Autor-Daten aus oEmbed-Antworten und deaktiviert den User-Sitemap-Provider. |
 | Application Passwords | Standardmäßig deaktiviert. Pro Projekt freischaltbar über `define( 'SF_ALLOW_APP_PASSWORDS', true );` in der `wp-config.php` (z. B. für den Bricks-Builder-MCP). Nur bei Bedarf aktivieren und einen eigenen Benutzer mit minimaler Rolle verwenden. |
 | MCP-Zugang | Application Passwords gelten nur für Routen unter `/wp-json/mcp/`. Für alle anderen REST-Routen (z. B. `wp/v2`, `wp-abilities/v1`, `batch/v1`) gibt es mit einem Application Password `403`. Weitere Routen bei Bedarf per Filter `sf_app_password_routes`. Optional begrenzt `define( 'SF_APP_PASSWORD_USERS', 'sf.agent,michael.agent' );` Application Passwords auf die genannten Benutzer. Jede per Application Password ausgeführte Ability landet als `sf-mcp: user=… ability=…` im PHP-Fehlerlog (ohne Eingaben). |
-| Agent-Benutzer | Mit `define( 'SF_AGENT_USERS', 'sf.agent,michael.agent' );` können sich die genannten Benutzer nur per Application Password anmelden: kein Login über `wp-login.php`, kein „Passwort vergessen“, Login-Cookies werden für sie ignoriert. Gedacht für die KI-Benutzer hinter dem MCP-Portal. |
+| Agent-Benutzer | Mit `define( 'SF_AGENT_USERS', 'sf.agent,michael.agent' );` können sich die genannten Benutzer nur per Application Password anmelden: kein Login über `wp-login.php`, kein „Passwort vergessen“, Login-Cookies werden für sie ignoriert. Gedacht für die KI-Benutzer hinter dem MCP-Portal. Agent-Benutzer dürfen immer Application Passwords nutzen, auch wenn sie in `SF_APP_PASSWORD_USERS` fehlen. |
 | Login-Fehlermeldungen | Vereinheitlicht über einen `authenticate`-Filter auf eine neutrale Meldung, damit keine Rückschlüsse auf gültige Benutzernamen möglich sind. Andere Meldungen (z. B. Passwort-Richtlinie) bleiben sichtbar. |
 | Passwort-Reset-Absicherung | Verrät über `lostpassword_post` nicht, ob ein Benutzername/E-Mail existiert; einheitliche Bestätigungsmeldung unabhängig vom Ergebnis. |
 | Passwort-Richtlinie | Erzwingt mindestens 14 Zeichen (NIST 800-63B: Länge statt erzwungener Komplexität) bei Profiländerungen, Passwort-Resets und Änderungen über die REST-API. |
@@ -166,6 +166,7 @@ Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 | Version | Änderungen |
 | --- | --- |
 | Images 1.0.0 | Neue Datei `sf_core_images.php`: AVIF/WebP per `<picture>` statt Content Negotiation im Accept-Header. |
+| 1.3.2 | Review 3: `deploy-core.sh` bricht bei ungültigem UTF-8 in Pfaden nicht mehr still ab (Fund H), alle Pfad-Ausgaben laufen durch den Filter. Agent-Benutzer dürfen immer Application Passwords nutzen, auch ohne Eintrag in `SF_APP_PASSWORD_USERS`. |
 | 1.3.1 | Review 2: Login-Maske und „Passwort vergessen“ verraten nicht mehr, welche Namen Agent-Konten sind (gleiche Meldung und Laufzeit wie bei falschem Passwort bzw. unbekanntem Benutzer). `deploy-core.sh`: nur noch vollständiger Commit-Hash, root-eigene Installationen werden übersprungen, Lesen als Besitzer mit Zeitlimit und Größengrenze, Unicode-Richtungszeichen werden aus Ausgaben entfernt. |
 | 1.3.0 | Agent-Benutzer (`SF_AGENT_USERS`) können sich nur noch per Application Password anmelden (SOL-141). |
 | 1.2.1 | Audit 2026-12-02: `the_content` liefert bei Regex-Fehler den Originalinhalt statt eines leeren (Fund 1). Passwort als Array beim Profil/Reset führt zu Fehlermeldung statt TypeError (Fund 2). Versions-Maskierung mit `wp_hash()` statt `md5` ohne Salt (Fund 5). Entscheidungen zu deutschen Texten und `vcf`-Upload dokumentiert (Funde 4, 6). `deploy-core.sh`: Commit/Tag Pflicht, Schreiben als Site-Besitzer, Symlinks werden übersprungen, Ausgaben ohne Steuerzeichen (Funde 9–11). CI: PHPCS, Actions per SHA, gitleaks per Prüfsumme (Funde 8, 12). |
