@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Solid Frames Core
  * Description: Globale Sicherheits- und Performance-Standards (MU-Plugin).
- * Version: 1.3.0
+ * Version: 1.3.1
  * Author: Solid Frames
  *
  * Texte (Login-Meldungen, Fehler) stehen bewusst auf Deutsch ohne Uebersetzungs-
@@ -202,13 +202,18 @@ function sf_is_agent_user( $user ) {
 }
 
 // Login mit Benutzername/E-Mail und Passwort (wp-login.php und alles ueber wp_signon).
-// Application Passwords laufen nicht durch diesen Filter.
-add_filter( 'wp_authenticate_user', function( $user ) {
-	if ( sf_is_agent_user( $user ) ) {
-		return new WP_Error( 'sf_agent_no_login', 'Anmeldung nicht möglich.' );
+// Prioritaet 30: nach der Passwortpruefung von Core (20), vor der Vereinheitlichung der
+// Fehlermeldungen (100). Der Fehlercode incorrect_password sorgt dafuer, dass ein Agent
+// dieselbe Meldung bekommt wie ein falsches Passwort, und die Passwortpruefung laeuft fuer
+// Agenten genauso lange wie fuer alle. So laesst sich nicht erkennen, welche Namen
+// Agent-Konten sind (Review 2, Fund A). Application Passwords per REST laufen nicht durch
+// diesen Filter, per XML-RPC sind sie abgeschaltet.
+add_filter( 'authenticate', function( $user ) {
+	if ( $user instanceof WP_User && sf_is_agent_user( $user ) && ! did_action( 'application_password_did_authenticate' ) ) {
+		return new WP_Error( 'incorrect_password', 'Anmeldung nicht möglich.' );
 	}
 	return $user;
-}, 99 );
+}, 30 );
 
 // Kein "Passwort vergessen" fuer Agent-Benutzer.
 add_filter( 'allow_password_reset', function( $allow, $user_id ) {
@@ -241,8 +246,11 @@ add_filter( 'authenticate', function( $user ) {
 // $user_data (seit WP 5.4) zeigt zuverlässig, ob der Nutzer gefunden wurde -
 // Core setzt bei unbekanntem Benutzernamen den Code 'invalidcombo', nicht
 // 'invalid_username', daher genügt eine Prüfung auf $user_data.
+// Agent-Benutzer werden wie unbekannte behandelt, sonst verriete Cores Meldung
+// "Password reset is not allowed for this user." den Namen (Review 2, Fund B).
 add_action( 'lostpassword_post', function( $errors, $user_data ) {
-	if ( ! $user_data && ! in_array( 'empty_username', $errors->get_error_codes(), true ) ) {
+	$masked = ! $user_data || ( function_exists( 'sf_is_agent_user' ) && sf_is_agent_user( $user_data ) );
+	if ( $masked && ! in_array( 'empty_username', $errors->get_error_codes(), true ) ) {
 		wp_safe_redirect( add_query_arg( 'checkemail', 'confirm', wp_login_url() ) );
 		exit;
 	}
