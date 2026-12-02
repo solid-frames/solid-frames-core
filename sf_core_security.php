@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Solid Frames Core
  * Description: Globale Sicherheits- und Performance-Standards (MU-Plugin).
- * Version: 1.2.1
+ * Version: 1.3.0
  * Author: Solid Frames
  *
  * Texte (Login-Meldungen, Fehler) stehen bewusst auf Deutsch ohne Uebersetzungs-
@@ -178,6 +178,51 @@ add_action( 'wp_before_execute_ability', function( $ability_name ) {
 	// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 	error_log( sprintf( 'sf-mcp: user=%s ability=%s', $user->user_login, (string) $ability_name ) );
 }, 10, 1 );
+
+// ------------------------------------------------------------------------------
+// Agent-Benutzer (SOL-141): nur per Application Password, nie per Login
+// ------------------------------------------------------------------------------
+
+// Benutzer, die ausschliesslich fuer den KI-Zugang da sind, z. B.
+// define( 'SF_AGENT_USERS', 'sf.agent,michael.agent' ); in der wp-config.php.
+// Sie koennen sich nicht ueber die Login-Maske anmelden, kein Passwort zuruecksetzen
+// und keine Cookie-Sitzung nutzen. Application Passwords funktionieren weiter.
+function sf_is_agent_user( $user ) {
+	if ( ! defined( 'SF_AGENT_USERS' ) ) {
+		return false;
+	}
+	if ( is_numeric( $user ) ) {
+		$user = get_userdata( (int) $user );
+	}
+	if ( ! $user instanceof WP_User ) {
+		return false;
+	}
+	$agents = array_filter( array_map( 'trim', explode( ',', strtolower( (string) SF_AGENT_USERS ) ) ) );
+	return in_array( strtolower( $user->user_login ), $agents, true );
+}
+
+// Login mit Benutzername/E-Mail und Passwort (wp-login.php und alles ueber wp_signon).
+// Application Passwords laufen nicht durch diesen Filter.
+add_filter( 'wp_authenticate_user', function( $user ) {
+	if ( sf_is_agent_user( $user ) ) {
+		return new WP_Error( 'sf_agent_no_login', 'Anmeldung nicht möglich.' );
+	}
+	return $user;
+}, 99 );
+
+// Kein "Passwort vergessen" fuer Agent-Benutzer.
+add_filter( 'allow_password_reset', function( $allow, $user_id ) {
+	return sf_is_agent_user( $user_id ) ? false : $allow;
+}, 10, 2 );
+
+// Bestehende oder untergeschobene Login-Cookies ignorieren: Ein Agent gilt nur als
+// angemeldet, wenn die Anfrage per Application Password authentifiziert wurde.
+add_filter( 'determine_current_user', function( $user_id ) {
+	if ( $user_id && sf_is_agent_user( $user_id ) && ! ( function_exists( 'rest_get_authenticated_app_password' ) && rest_get_authenticated_app_password() ) ) {
+		return false;
+	}
+	return $user_id;
+}, 30 );
 
 // Zugangsdaten-Fehler vereinheitlichen (Login, WooCommerce, XML-RPC – alles was
 // wp_authenticate() nutzt). Andere Meldungen (Passwort-Richtlinie, Cookies) bleiben sichtbar.
