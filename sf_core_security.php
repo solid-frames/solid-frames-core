@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Solid Frames Core
  * Description: Globale Sicherheits- und Performance-Standards (MU-Plugin).
- * Version: 1.3.1
+ * Version: 1.3.2
  * Author: Solid Frames
  *
  * Texte (Login-Meldungen, Fehler) stehen bewusst auf Deutsch ohne Uebersetzungs-
@@ -137,12 +137,14 @@ if ( ! defined( 'SF_ALLOW_APP_PASSWORDS' ) || ! SF_ALLOW_APP_PASSWORDS ) {
 // z. B. define( 'SF_APP_PASSWORD_USERS', 'sf.agent,michael.agent' ); in der wp-config.php.
 // Fuer alle anderen verschwindet der Bereich im Profil, vorhandene Passwoerter greifen
 // nicht mehr. Ohne Konstante bleibt es wie bisher (alle Benutzer).
+// Benutzer aus SF_AGENT_USERS gehoeren automatisch dazu: Ein Agent soll sich nicht
+// dadurch aussperren lassen, dass er nur in einer der beiden Listen steht (Review 3).
 add_filter( 'wp_is_application_passwords_available_for_user', function( $available, $user ) {
 	if ( ! $available || ! defined( 'SF_APP_PASSWORD_USERS' ) || ! $user instanceof WP_User ) {
 		return $available;
 	}
 	$allowed = array_filter( array_map( 'trim', explode( ',', strtolower( (string) SF_APP_PASSWORD_USERS ) ) ) );
-	return in_array( strtolower( $user->user_login ), $allowed, true );
+	return in_array( strtolower( $user->user_login ), $allowed, true ) || sf_is_agent_user( $user );
 }, 10, 2 );
 
 // Ein Application Password oeffnet sonst die gesamte REST-API mit den Rechten des
@@ -186,7 +188,8 @@ add_action( 'wp_before_execute_ability', function( $ability_name ) {
 // Benutzer, die ausschliesslich fuer den KI-Zugang da sind, z. B.
 // define( 'SF_AGENT_USERS', 'sf.agent,michael.agent' ); in der wp-config.php.
 // Sie koennen sich nicht ueber die Login-Maske anmelden, kein Passwort zuruecksetzen
-// und keine Cookie-Sitzung nutzen. Application Passwords funktionieren weiter.
+// und keine Cookie-Sitzung nutzen. Application Passwords funktionieren weiter, auch wenn
+// SF_APP_PASSWORD_USERS gesetzt ist und sie dort nicht stehen.
 function sf_is_agent_user( $user ) {
 	if ( ! defined( 'SF_AGENT_USERS' ) ) {
 		return false;

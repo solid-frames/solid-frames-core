@@ -37,12 +37,32 @@ if ! [[ "$REF" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 BASE_URL="https://raw.githubusercontent.com/solid-frames/solid-frames-core/${REF}"
 
-# Steuerzeichen (ASCII und C1) sowie unsichtbare Unicode-Richtungs- und Nullbreitenzeichen
-# entfernen. Tab und Zeilenumbruch bleiben, Umlaute auch.
+# Ausgaben aus Dateien und Pfaden der Installationen entschaerfen. Arbeitet auf Bytes
+# (LC_ALL=C, ohne -C), bricht deshalb auch bei ungueltigem UTF-8 nie ab (Review 3, Fund H):
+# - ASCII-Steuerzeichen ausser Tab und Zeilenumbruch: entfernt
+# - gueltige UTF-8-Zeichen bleiben (Umlaute), ausser C1-Steuerzeichen (U+0080-U+009F) und
+#   unsichtbaren Richtungs-/Nullbreitenzeichen (U+200B-U+200F, U+202A-U+202E,
+#   U+2060-U+2069, U+FEFF): entfernt
+# - jedes Byte, das nicht zu gueltigem UTF-8 gehoert (z. B. Latin-1): wird zu "?"
 clean() {
-  LC_ALL=C tr -d '\000-\010\013\014\016-\037\177' |
-    perl -CSD -pe 's/[\x{0080}-\x{009F}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]//g' 2>/dev/null
+  LC_ALL=C perl -pe '
+    s/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]//g;
+    s/( [\x00-\x7F]
+      | [\xC2-\xDF][\x80-\xBF]
+      | \xE0[\xA0-\xBF][\x80-\xBF]
+      | [\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}
+      | \xED[\x80-\x9F][\x80-\xBF]
+      | \xF0[\x90-\xBF][\x80-\xBF]{2}
+      | [\xF1-\xF3][\x80-\xBF]{3}
+      | \xF4[\x80-\x8F][\x80-\xBF]{2}
+      ) | [\x80-\xFF]
+    /defined $1 ? $1 : "?"/gex;
+    s/\xC2[\x80-\x9F]|\xE2\x80[\x8B-\x8F\xAA-\xAE]|\xE2\x81[\xA0-\xA9]|\xEF\xBB\xBF//g;
+  ' || true
 }
+
+# Eine Zeile ausgeben, die Pfade oder Inhalte der Installationen enthaelt.
+say() { printf '%s\n' "$*" | clean; }
 
 # Datei einer Installation lesen: als Besitzer, mit Zeitlimit, nur bis MAX_READ Bytes.
 MAX_READ=$((2 * 1024 * 1024))
@@ -95,14 +115,14 @@ for cfg in "${CONFIGS[@]}"; do
     esac
   fi
   if [ -n "$bad" ]; then
-    echo "== $site UEBERSPRUNGEN: $bad" | clean
+    say "== $site UEBERSPRUNGEN: $bad"
     skipped=$((skipped + 1))
     continue
   fi
 
   owner="$(stat -c %U "$site/wp-config.php")"
   if [ "$owner" = root ] && [ "$(id -u)" -eq 0 ]; then
-    echo "== $site UEBERSPRUNGEN: wp-config.php gehoert root" | clean
+    say "== $site UEBERSPRUNGEN: wp-config.php gehoert root"
     skipped=$((skipped + 1))
     continue
   fi
@@ -112,28 +132,28 @@ for cfg in "${CONFIGS[@]}"; do
     dest="$site/wp-content/mu-plugins/$name"
 
     if [ -L "$dest" ]; then
-      echo "== $site/$name: Symlink, wird beim Ausrollen ersetzt" | clean
+      say "== $site/$name: Symlink, wird beim Ausrollen ersetzt"
     elif [ -f "$dest" ]; then
       if read_as "$owner" cmp -s "$dest" "$src"; then
-        echo "== $site/$name (aktuell)"
+        say "== $site/$name (aktuell)"
         continue
       fi
       size="$(stat -c %s "$dest")"
       if [ "$size" -gt "$MAX_READ" ]; then
-        echo "== $site/$name (vorhanden, $size Bytes: zu gross fuer den Diff, wird ersetzt)"
+        say "== $site/$name (vorhanden, $size Bytes: zu gross fuer den Diff, wird ersetzt)"
       else
         ver="$(read_as "$owner" grep -m1 'Version:' "$dest" | clean || true)"
-        echo "== $site/$name (vorhanden: ${ver:-unbekannt})"
+        say "== $site/$name (vorhanden: ${ver:-unbekannt})"
         read_as "$owner" diff -u "$dest" "$src" | clean || true
       fi
     else
-      echo "== $site/$name (neu)"
+      say "== $site/$name (neu)"
     fi
 
     if [ "$APPLY" = "--apply" ]; then
       as_owner "$owner" mkdir -p "$(dirname "$dest")"
       as_owner "$owner" install -m 644 "$src" "$dest"
-      echo "   ausgerollt (Besitzer: $owner)"
+      say "   ausgerollt (Besitzer: $owner)"
     fi
   done
 done

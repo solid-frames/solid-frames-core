@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # deploy-core-test.sh - SOLID FRAMES
-# Version: 1.2 - Stand 2026-12-02 (Review 2: voller Hash, root-Besitzer, Lesen als Besitzer, Unicode)
+# Version: 1.3 - Stand 2026-12-02 (Review 3: ungueltiges UTF-8 und Steuerzeichen in Pfaden)
 #
 # Prueft deploy-core.sh gegen nachgebaute WordPress-Installationen in einem
 # Wegwerf-Verzeichnis (SITE_GLOB). Der Download von GitHub wird durch die
@@ -144,6 +144,23 @@ head -c 3000000 /dev/zero | tr '\0' 'x' > "$MU_B/sf_core_images.php"; own "$UB" 
 run $C --apply
 check "gross: kein Diff, Hinweis"              has "zu gross fuer den Diff"
 check "gross: trotzdem ersetzt"                cmp -s "$REPO/sf_core_images.php" "$MU_B/sf_core_images.php"
+
+# --- 7c. Verzeichnisnamen mit Latin-1-Byte und Symlink (Review 3, Fund H) sowie mit
+#         Steuerzeichen: das Skript muss weiterlaufen und darf nichts davon ausgeben
+L1="$T/home/a/htdocs/$(printf 'caf\xe9').test"; EV="$T/home/a/htdocs/$(printf 'e\033[2Jvil').test"
+mkdir -p "$L1/wp-content" "$EV"
+echo "<?php // wp-config" > "$L1/wp-config.php"; echo "<?php // wp-config" > "$EV/wp-config.php"
+ln -s "$MU_B" "$L1/wp-content/mu-plugins"
+own "$UA" "$T/home/a"
+printf '<?php\n/**\n * Version: 0.2\n */\n' > "$MU_B/sf_core_security.php"; own "$UB" "$MU_B/sf_core_security.php"
+set +e; run $C --apply; rc=$?; set -e
+check "Latin-1: Exit 2 statt Abbruch"          test "$rc" = 2
+check "Latin-1: Seite mit ? ausgegeben"        has "caf?.test UEBERSPRUNGEN"
+check "Latin-1: Seiten danach aktualisiert"    cmp -s "$REPO/sf_core_security.php" "$MU_B/sf_core_security.php"
+check "Steuerzeichen-Pfad: neu ausgerollt"     test -f "$EV/wp-content/mu-plugins/sf_core_security.php"
+check "Steuerzeichen-Pfad: kein ESC"           not grep -q $'\033' "$T/out"
+check "Steuerzeichen-Pfad: lesbar ausgegeben"  has "e[2Jvil.test/sf_core_security.php (neu)"
+rm -rf "$L1" "$EV"
 
 # --- 8. Nur als root: Schreiben als Besitzer der Installation per runuser
 if [ "$ROOT" = 1 ]; then
