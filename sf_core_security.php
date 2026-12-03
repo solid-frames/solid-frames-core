@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Solid Frames Core
  * Description: Globale Sicherheits- und Performance-Standards (MU-Plugin).
- * Version: 1.3.2
+ * Version: 1.4.0
  * Author: Solid Frames
  *
  * Texte (Login-Meldungen, Fehler) stehen bewusst auf Deutsch ohne Uebersetzungs-
@@ -67,7 +67,7 @@ add_filter( 'rest_endpoints', function( $endpoints ) {
 add_filter( 'rest_pre_dispatch', function( $result, $server, $request ) {
 	$route = '/' . trim( $request->get_route(), '/' );
 
-	if ( 'DELETE' === $request->get_method() && ( '/mcp' === $route || 0 === strpos( $route, '/mcp/' ) ) ) {
+	if ( 'DELETE' === $request->get_method() && sf_route_matches( $route, [ '/mcp' ] ) ) {
 		return new WP_Error( 'sf_rest_method_not_allowed', 'Methode nicht erlaubt.', [ 'status' => 405 ] );
 	}
 
@@ -157,16 +157,190 @@ add_filter( 'rest_pre_dispatch', function( $result, $server, $request ) {
 	if ( null !== $result || ! rest_get_authenticated_app_password() ) {
 		return $result;
 	}
-	$route  = strtolower( '/' . trim( $request->get_route(), '/' ) );
-	$routes = (array) apply_filters( 'sf_app_password_routes', [ '/mcp' ] );
-	foreach ( $routes as $allowed ) {
-		$allowed = strtolower( '/' . trim( (string) $allowed, '/' ) );
-		if ( $route === $allowed || 0 === strpos( $route, $allowed . '/' ) ) {
-			return $result;
-		}
+	if ( sf_route_matches( $request->get_route(), (array) apply_filters( 'sf_app_password_routes', [ '/mcp' ] ) ) ) {
+		return $result;
 	}
 	return new WP_Error( 'rest_forbidden', 'Nicht erlaubt.', [ 'status' => 403 ] );
 }, 5, 3 );
+
+// ------------------------------------------------------------------------------
+// MCP-Zugang (SOL-141): nur Anfragen, die Cloudflare Access durchgelassen hat
+// ------------------------------------------------------------------------------
+
+// Access schuetzt den Pfad /wp-json/mcp. WordPress nimmt die Route aber auch aus
+// ?rest_route= und aus einem POST-Formularfeld rest_route an. Der POST-Weg ist fuer
+// Access und die WAF unsichtbar (Test 2026-12-03: POST / mit rest_route=/mcp/... kam
+// bis WordPress). Darum prueft WordPress selbst das signierte Token, das Access jeder
+// durchgelassenen Anfrage mitgibt (Header Cf-Access-Jwt-Assertion): Signatur (RS256,
+// oeffentliche Schluessel des Teams), Aussteller, Zielgruppe (AUD-Tag der
+// Access-Anwendung dieser Seite) und Ablaufzeit. Das deckt alle Schreibweisen der
+// Adresse ab und auch Anfragen, die Cloudflare ganz umgehen.
+// Aktiv nur, wenn beide Konstanten in der wp-config.php stehen:
+//   define( 'SF_ACCESS_TEAM_DOMAIN', 'solid-frames.cloudflareaccess.com' );
+//   define( 'SF_ACCESS_AUD', '<AUD-Tag der Anwendung "MCP-Zugang <domain> (nur Portal)">' );
+// Gilt fuer jede Anfrage auf /mcp, angemeldet oder nicht. Weitere Routen per Filter
+// sf_access_routes.
+add_filter( 'rest_pre_dispatch', function( $result, $server, $request ) {
+	if ( null !== $result || ! defined( 'SF_ACCESS_AUD' ) || ! defined( 'SF_ACCESS_TEAM_DOMAIN' ) ) {
+		return $result;
+	}
+	if ( ! sf_route_matches( $request->get_route(), (array) apply_filters( 'sf_access_routes', [ '/mcp' ] ) ) ) {
+		return $result;
+	}
+	$check = sf_access_jwt_check( (string) $request->get_header( 'cf_access_jwt_assertion' ) );
+	if ( true === $check ) {
+		return $result;
+	}
+	// Bewusst: Protokollzeile fuer das zentrale Logging, keine Debug-Ausgabe.
+	// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+	error_log( sprintf( 'sf-mcp: access-token abgelehnt grund=%s', $check ) );
+	return new WP_Error( 'rest_forbidden', 'Nicht erlaubt.', [ 'status' => 403 ] );
+}, 4, 3 );
+
+// Liegt die Route (so wie WordPress sie aufgeloest hat) unter einem der Praefixe?
+function sf_route_matches( $route, $prefixes ) {
+	$route = strtolower( '/' . trim( (string) $route, '/' ) );
+	foreach ( (array) $prefixes as $prefix ) {
+		$prefix = strtolower( '/' . trim( (string) $prefix, '/' ) );
+		if ( $route === $prefix || 0 === strpos( $route, $prefix . '/' ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Team-Domain aus der Konstante, nur *.cloudflareaccess.com (kein frei waehlbares Ziel
+// fuer den Schluesselabruf). Leer, wenn ungueltig.
+function sf_access_team() {
+	$team = defined( 'SF_ACCESS_TEAM_DOMAIN' ) ? strtolower( trim( (string) SF_ACCESS_TEAM_DOMAIN ) ) : '';
+	$team = trim( preg_replace( '#^https?://#', '', $team ), '/' );
+	return preg_match( '/^[a-z0-9][a-z0-9-]*\.cloudflareaccess\.com$/', $team ) ? $team : '';
+}
+
+// Prueft ein Access-Token. Gibt true zurueck oder einen kurzen Grund (fuers Protokoll).
+function sf_access_jwt_check( $jwt, $now = null ) {
+	$now   = null === $now ? time() : (int) $now;
+	$team  = sf_access_team();
+	$parts = explode( '.', trim( (string) $jwt ) );
+	if ( '' === $team ) {
+		return 'konfiguration';
+	}
+	if ( 3 !== count( $parts ) ) {
+		return 'fehlt';
+	}
+	$header  = json_decode( sf_b64url_decode( $parts[0] ), true );
+	$payload = json_decode( sf_b64url_decode( $parts[1] ), true );
+	$sig     = sf_b64url_decode( $parts[2] );
+	if ( ! is_array( $header ) || ! is_array( $payload ) || '' === $sig ) {
+		return 'format';
+	}
+	if ( 'RS256' !== ( $header['alg'] ?? '' ) || ! is_string( $header['kid'] ?? null ) || '' === $header['kid'] ) {
+		return 'algorithmus';
+	}
+	$key = sf_access_public_key( $team, $header['kid'], $now );
+	if ( ! $key ) {
+		return 'schluessel';
+	}
+	if ( 1 !== openssl_verify( $parts[0] . '.' . $parts[1], $sig, $key, OPENSSL_ALGO_SHA256 ) ) {
+		return 'signatur';
+	}
+	if ( ( $payload['iss'] ?? '' ) !== 'https://' . $team ) {
+		return 'aussteller';
+	}
+	$want = array_filter( array_map( 'trim', explode( ',', (string) SF_ACCESS_AUD ) ) );
+	$aud  = array_filter( (array) ( $payload['aud'] ?? [] ), 'is_string' );
+	if ( ! $want || ! array_intersect( $want, $aud ) ) {
+		return 'zielgruppe';
+	}
+	$leeway = 60;
+	if ( ! isset( $payload['exp'] ) || ! is_numeric( $payload['exp'] ) || (int) $payload['exp'] < $now - $leeway ) {
+		return 'abgelaufen';
+	}
+	if ( isset( $payload['nbf'] ) && (int) $payload['nbf'] > $now + $leeway ) {
+		return 'noch-nicht-gueltig';
+	}
+	return true;
+}
+
+// Oeffentlicher Schluessel (PEM) zu einer kid. Die Schluessel des Teams werden eine
+// Stunde zwischengespeichert. Unbekannte kid (Schluesselwechsel bei Cloudflare): neu
+// laden, hoechstens einmal pro Minute. Faellt der Abruf aus, gelten die alten
+// Schluessel weiter; ohne Schluessel wird abgelehnt (fail closed).
+function sf_access_public_key( $team, $kid, $now ) {
+	$cache = get_option( 'sf_access_certs' );
+	if ( ! is_array( $cache ) || ( $cache['team'] ?? '' ) !== $team || ! is_array( $cache['keys'] ?? null ) ) {
+		$cache = [ 'team' => $team, 'fetched' => 0, 'keys' => [] ];
+	}
+	$age = $now - (int) $cache['fetched'];
+	if ( $age >= HOUR_IN_SECONDS || ( ! isset( $cache['keys'][ $kid ] ) && $age >= MINUTE_IN_SECONDS ) ) {
+		$keys             = sf_access_fetch_keys( $team );
+		$cache['fetched'] = $now;
+		if ( $keys ) {
+			$cache['keys'] = $keys;
+		}
+		update_option( 'sf_access_certs', $cache, false );
+	}
+	return isset( $cache['keys'][ $kid ] ) ? $cache['keys'][ $kid ] : false;
+}
+
+// Laedt die Schluessel des Teams (JWKS) und wandelt sie in PEM um.
+function sf_access_fetch_keys( $team ) {
+	$res = wp_remote_get( 'https://' . $team . '/cdn-cgi/access/certs', [ 'timeout' => 5, 'redirection' => 0 ] );
+	if ( is_wp_error( $res ) || 200 !== (int) wp_remote_retrieve_response_code( $res ) ) {
+		return false;
+	}
+	$data = json_decode( (string) wp_remote_retrieve_body( $res ), true );
+	$keys = [];
+	foreach ( (array) ( $data['keys'] ?? [] ) as $jwk ) {
+		if ( ! is_array( $jwk ) || 'RSA' !== ( $jwk['kty'] ?? '' ) || empty( $jwk['kid'] ) || empty( $jwk['n'] ) || empty( $jwk['e'] ) ) {
+			continue;
+		}
+		$pem = sf_jwk_to_pem( (string) $jwk['n'], (string) $jwk['e'] );
+		if ( $pem ) {
+			$keys[ (string) $jwk['kid'] ] = $pem;
+		}
+	}
+	return $keys ? $keys : false;
+}
+
+function sf_b64url_decode( $data ) {
+	$data = strtr( (string) $data, '-_', '+/' );
+	// Bewusst: Base64url ist das Format von JWT, keine Verschleierung.
+	// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+	$out = base64_decode( $data . str_repeat( '=', ( 4 - strlen( $data ) % 4 ) % 4 ), true );
+	return false === $out ? '' : $out;
+}
+
+// RSA-Schluessel aus JWK (Modulus n, Exponent e) als PEM (SubjectPublicKeyInfo, DER).
+function sf_jwk_to_pem( $n, $e ) {
+	$n = sf_b64url_decode( $n );
+	$e = sf_b64url_decode( $e );
+	if ( '' === $n || '' === $e ) {
+		return false;
+	}
+	$int  = function( $x ) {
+		if ( ord( $x[0] ) > 0x7f ) {
+			$x = "\0" . $x;
+		}
+		return "\x02" . sf_der_len( strlen( $x ) ) . $x;
+	};
+	$rsa  = $int( $n ) . $int( $e );
+	$rsa  = "\x30" . sf_der_len( strlen( $rsa ) ) . $rsa;
+	$algo = "\x30\x0d\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01\x05\x00";
+	$bits = "\x03" . sf_der_len( strlen( $rsa ) + 1 ) . "\x00" . $rsa;
+	$spki = "\x30" . sf_der_len( strlen( $algo . $bits ) ) . $algo . $bits;
+	// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+	$pem = "-----BEGIN PUBLIC KEY-----\n" . chunk_split( base64_encode( $spki ), 64, "\n" ) . "-----END PUBLIC KEY-----\n";
+	return openssl_pkey_get_public( $pem ) ? $pem : false;
+}
+
+function sf_der_len( $len ) {
+	if ( $len < 0x80 ) {
+		return chr( $len );
+	}
+	$bytes = ltrim( pack( 'N', $len ), "\0" );
+	return chr( 0x80 | strlen( $bytes ) ) . $bytes;
+}
 
 // Protokoll: welche Ability hat welcher Benutzer per Application Password ausgefuehrt.
 // Nur Name und Benutzer, keine Eingaben (koennen Inhalte enthalten). Landet im
