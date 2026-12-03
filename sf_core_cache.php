@@ -328,7 +328,7 @@ final class SF_Cache {
 	 * @return array{ok:bool,code:int,msg:string}
 	 */
 	private static function cf_request( array $body ) {
-		$res  = wp_remote_post(
+		$res = wp_remote_post(
 			'https://api.cloudflare.com/client/v4/zones/' . SF_CF_ZONE_ID . '/purge_cache',
 			[
 				'timeout' => 8,
@@ -382,6 +382,7 @@ final class SF_Cache {
 			}
 			$clean = 'https://' . $p['host'] . ( isset( $p['path'] ) ? $p['path'] : '/' )
 				. ( isset( $p['query'] ) ? '?' . $p['query'] : '' );
+
 			$out[ $clean ] = true;
 		}
 		return array_keys( $out );
@@ -423,6 +424,7 @@ final class SF_Cache {
 			$urls[] = get_permalink( $post );
 		}
 		$urls[] = home_url( '/' );
+
 		$archive = get_post_type_archive_link( $post->post_type );
 		if ( $archive ) {
 			$urls[] = $archive;
