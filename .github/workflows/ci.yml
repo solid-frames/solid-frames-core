@@ -41,6 +41,8 @@ jobs:
           coverage: none
       - name: php -l
         run: for f in *.php; do php -l "$f"; done
+      - name: tests/access-jwt-test.php (Access-Token auf /mcp)
+        run: php tests/access-jwt-test.php
 
   deploy:
     name: deploy-core.sh (Test + shellcheck)

@@ -114,6 +114,7 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 | Autor-Enumeration | Leitet Autoren-Archivseiten (`is_author()`) mit Priorität vor Cores `redirect_canonical` auf die Startseite um, entfernt Autor-Daten aus oEmbed-Antworten und deaktiviert den User-Sitemap-Provider. |
 | Application Passwords | Standardmäßig deaktiviert. Pro Projekt freischaltbar über `define( 'SF_ALLOW_APP_PASSWORDS', true );` in der `wp-config.php` (z. B. für den Bricks-Builder-MCP). Nur bei Bedarf aktivieren und einen eigenen Benutzer mit minimaler Rolle verwenden. |
 | MCP-Zugang | Application Passwords gelten nur für Routen unter `/wp-json/mcp/`. Für alle anderen REST-Routen (z. B. `wp/v2`, `wp-abilities/v1`, `batch/v1`) gibt es mit einem Application Password `403`. Weitere Routen bei Bedarf per Filter `sf_app_password_routes`. Optional begrenzt `define( 'SF_APP_PASSWORD_USERS', 'sf.agent,michael.agent' );` Application Passwords auf die genannten Benutzer. Jede per Application Password ausgeführte Ability landet als `sf-mcp: user=… ability=…` im PHP-Fehlerlog (ohne Eingaben). |
+| Access-Token auf `/mcp` | Mit `define( 'SF_ACCESS_TEAM_DOMAIN', 'solid-frames.cloudflareaccess.com' );` und `define( 'SF_ACCESS_AUD', '<AUD-Tag>' );` nimmt WordPress Anfragen auf `/wp-json/mcp/…` nur an, wenn sie das signierte Token von Cloudflare Access tragen (Header `Cf-Access-Jwt-Assertion`). Geprüft werden Signatur (RS256, Schlüssel des Teams, eine Stunde zwischengespeichert), Aussteller, Zielgruppe (AUD-Tag der Access-Anwendung „MCP-Zugang <domain> (nur Portal)“) und Ablaufzeit. Ohne gültiges Token: `403`, Protokollzeile `sf-mcp: access-token abgelehnt grund=…`. Schließt die Umgehung über `POST /` mit Formularfeld `rest_route=/mcp/…`, die Access und die WAF nicht sehen (Test 2026-12-03), und jeden Zugriff am Cloudflare vorbei. Ohne die Konstanten bleibt alles wie bisher. Kann WordPress die Schlüssel nie abrufen, wird abgelehnt (fail closed). |
 | Agent-Benutzer | Mit `define( 'SF_AGENT_USERS', 'sf.agent,michael.agent' );` können sich die genannten Benutzer nur per Application Password anmelden: kein Login über `wp-login.php`, kein „Passwort vergessen“, Login-Cookies werden für sie ignoriert. Gedacht für die KI-Benutzer hinter dem MCP-Portal. Agent-Benutzer dürfen immer Application Passwords nutzen, auch wenn sie in `SF_APP_PASSWORD_USERS` fehlen. |
 | Login-Fehlermeldungen | Vereinheitlicht über einen `authenticate`-Filter auf eine neutrale Meldung, damit keine Rückschlüsse auf gültige Benutzernamen möglich sind. Andere Meldungen (z. B. Passwort-Richtlinie) bleiben sichtbar. |
 | Passwort-Reset-Absicherung | Verrät über `lostpassword_post` nicht, ob ein Benutzername/E-Mail existiert; einheitliche Bestätigungsmeldung unabhängig vom Ergebnis. |
@@ -142,11 +143,12 @@ rm wp-content/mu-plugins/sf_core_images.php
 Bei jedem Push und Pull Request prüft GitHub (`.github/workflows/ci.yml`):
 
 - PHP-Syntax des MU-Plugins (PHP 8.3 und 8.5)
+- `tests/access-jwt-test.php`: Prüfung des Access-Tokens mit eigenem Schlüsselpaar (gültig, ohne Header, fremde Signatur, falsche Zielgruppe/Aussteller, abgelaufen, `alg=none`, Schlüsselwechsel, Ausfall des Schlüsselabrufs)
 - PHPCS mit WordPress-Extra inkl. aller Sicherheitsregeln (`.phpcs.xml.dist`, ohne reine Formatierungsregeln)
 - `deploy-core.sh` mit shellcheck und `tests/deploy-core-test.sh` (nachgebaute Installationen, kein Netz), einmal als normaler Benutzer und einmal als root (dann zusätzlich: Schreiben als Site-Besitzer mit zwei Testbenutzern)
 - Geheimnis-Scan mit gitleaks (Binary per Prüfsumme geprüft)
 
-Die Actions sind per Commit-SHA eingebunden, nicht per Tag. Lokal: `bash tests/deploy-core-test.sh` (als root mit Besitzer-Test) und `phpcs`.
+Die Actions sind per Commit-SHA eingebunden, nicht per Tag. Lokal: `php tests/access-jwt-test.php`, `bash tests/deploy-core-test.sh` (als root mit Besitzer-Test) und `phpcs`.
 
 Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 
@@ -154,6 +156,7 @@ Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 
 | Version | Änderungen |
 | --- | --- |
+| 1.4.0 | SOL-141: Auf `/mcp` prüft WordPress das signierte Token von Cloudflare Access (`SF_ACCESS_TEAM_DOMAIN`, `SF_ACCESS_AUD`). Schließt die Umgehung von Access und WAF per `POST /` mit `rest_route` im Formular. Gemeinsame Routenprüfung `sf_route_matches()`. |
 | Images entfernt | `sf_core_images.php` gelöscht, `deploy-core.sh` rollt nur noch `sf_core_security.php` aus und meldet die alte Datei als `VERALTET`. AVIF/WebP kommen über nginx und die Cloudflare Cache Rule (SOL-126). |
 | Images 1.0.0 | Neue Datei `sf_core_images.php`: AVIF/WebP per `<picture>` statt Content Negotiation im Accept-Header. |
 | 1.3.2 | Review 3: `deploy-core.sh` bricht bei ungültigem UTF-8 in Pfaden nicht mehr still ab (Fund H), alle Pfad-Ausgaben laufen durch den Filter. Agent-Benutzer dürfen immer Application Passwords nutzen, auch ohne Eintrag in `SF_APP_PASSWORD_USERS`. |
