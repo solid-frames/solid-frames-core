@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Rollt das MU-Plugin sf_core_security.php auf alle gefundenen WordPress-Installationen aus.
+# Rollt die MU-Plugins sf_core_security.php und sf_core_mcp_policy.php auf alle gefundenen
+# WordPress-Installationen aus (beide gehoeren zusammen und werden immer gemeinsam verteilt).
 # Das fruehere sf_core_images.php wird nicht mehr verteilt; liegt es noch auf einer Seite,
 # gibt es einen Hinweis (entfernen von Hand, siehe README).
 #
@@ -29,7 +30,7 @@ set -euo pipefail
 REF="${1:-}"
 APPLY="${2:-}"
 SITE_GLOB="${SITE_GLOB:-/home/*/htdocs/*/wp-config.php}"
-FILES=( sf_core_security.php )
+FILES=( sf_core_security.php sf_core_mcp_policy.php )
 OBSOLETE=( sf_core_images.php )   # nicht mehr ausgerollt: AVIF/WebP liefern nginx und Cloudflare
 
 if ! [[ "$REF" =~ ^[0-9a-f]{40}$ ]]; then

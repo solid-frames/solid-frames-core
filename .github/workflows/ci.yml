@@ -43,6 +43,8 @@ jobs:
         run: for f in *.php; do php -l "$f"; done
       - name: tests/access-jwt-test.php (Access-Token auf /mcp)
         run: php tests/access-jwt-test.php
+      - name: tests/mcp-policy-test.php (MCP-Richtlinie)
+        run: php tests/mcp-policy-test.php
 
   deploy:
     name: deploy-core.sh (Test + shellcheck)
