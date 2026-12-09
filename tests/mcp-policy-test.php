@@ -199,6 +199,7 @@ if ( 'ohne-registry' === $mode ) {
 	check( 'ohne Registry: Logzeile nennt die Registry', false !== strpos( last_log(), 'user=agent.example ability=(registry)' ) );
 	check( 'ohne Registry: execute-ability braucht keine Registry', null === dispatch( 'agent.example', exec_ability( 'bricks/get-page' ) ) );
 	check( 'ohne Registry: gesperrte Ability ueber execute-ability weiter abgelehnt', blocked( dispatch( 'agent.example', exec_ability( 'bricks/delete-post' ) ) ) );
+	check( 'ohne Registry: discover und get-info sind trotzdem frei', null === dispatch( 'kunde.example', tool( 'mcp-adapter-discover-abilities' ) ) && null === dispatch( 'kunde.example', tool( 'mcp-adapter-get-ability-info' ) ) );
 	check( 'ohne Registry: tools/list geht durch', null === dispatch( 'agent.example', rpc( 'tools/list' ) ) );
 	finish();
 }
@@ -215,6 +216,11 @@ if ( '' === $mode ) {
 	check( 'weit: globale Sperre mit anderer Schreibweise des Namens', blocked( dispatch( 'agent.example', exec_ability( 'Bricks/Purge-Cache' ) ) ) );
 	check( 'weit: mehrdeutiger Werkzeugname geht durch, wenn beide Abilities erlaubt sind', null === dispatch( 'agent.example', tool( 'foo-bar-baz' ) ) );
 	check( 'weit: unbekanntes Werkzeug wird mit unveraendertem Namen geprueft und geht durch', null === dispatch( 'agent.example', tool( 'gibt-es-nicht' ) ) );
+
+	// Leerzeichen am Rand fuehren keinen Namen an der Pruefung vorbei
+	check( 'Werkzeugname mit Leerzeichen am Rand wird wie ohne geprueft', blocked( dispatch( 'agent.example', tool( ' bricks-delete-post ' ) ) ) );
+	check( 'execute-ability mit Leerzeichen im Werkzeugnamen prueft den inneren Namen', blocked( dispatch( 'agent.example', tool( ' mcp-adapter-execute-ability', [ 'ability_name' => 'bricks/delete-post', 'parameters' => (object) [] ] ) ) ) );
+	check( 'innerer Ability-Name mit Leerzeichen am Rand wird wie ohne geprueft', blocked( dispatch( 'agent.example', exec_ability( " bricks/delete-post\t" ) ) ) );
 
 	// Eingeschraenkter Zugriff: nur die Erlaubnisliste (Benutzername ohne Beachtung der Schreibweise)
 	check( 'eng: erlaubte Ability ueber direktes Werkzeug (Muster bricks/get-*)', null === dispatch( 'kunde.example', tool( 'bricks-get-page' ) ) );

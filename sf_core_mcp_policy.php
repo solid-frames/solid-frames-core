@@ -227,13 +227,16 @@ function sf_mcp_policy_targets( $params, &$registry ) {
 	if ( ! is_array( $params ) || ! is_string( $params['name'] ?? null ) || '' === $params['name'] ) {
 		return '(parameter)';
 	}
-	$tool = strtolower( $params['name'] );
+	// Namen werden getrimmt: Leerzeichen am Rand duerfen keinen Namen an der Pruefung vorbeifuehren.
+	$tool = strtolower( trim( $params['name'] ) );
 	if ( 'mcp-adapter-execute-ability' === $tool || 'mcp-adapter/execute-ability' === $tool ) {
 		$arguments = $params['arguments'] ?? null;
-		if ( ! is_array( $arguments ) || ! is_string( $arguments['ability_name'] ?? null ) || '' === $arguments['ability_name'] ) {
-			return '(parameter)';
-		}
-		return [ strtolower( $arguments['ability_name'] ) ];
+		$inner     = is_array( $arguments ) && is_string( $arguments['ability_name'] ?? null ) ? strtolower( trim( $arguments['ability_name'] ) ) : '';
+		return '' === $inner ? '(parameter)' : [ $inner ];
+	}
+	// Die beiden Erkundungs-Werkzeuge des Adapters brauchen die Registry nicht.
+	if ( 'mcp-adapter-discover-abilities' === $tool || 'mcp-adapter-get-ability-info' === $tool ) {
+		return [ 'mcp-adapter/' . substr( $tool, strlen( 'mcp-adapter-' ) ) ];
 	}
 	if ( null === $registry ) {
 		$registry = sf_mcp_policy_registry();
