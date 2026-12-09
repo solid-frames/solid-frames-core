@@ -15,7 +15,7 @@
 
 WordPress MU-Plugin (Must-Use) mit globalen Sicherheits- und Performance-Standards für Solid-Frames-Projekte: `sf_core_security.php` (Sicherheit, Hardening, Kommentare, Workflow) und `sf_core_mcp_policy.php` (Berechtigungen pro MCP-Benutzer). Beide Dateien gehören zusammen und werden immer gemeinsam ausgerollt.
 
-AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_delivery-v2.conf` in `cloudpanel-wp-vhost`, Auswahl über den `Accept`-Header) und Cloudflare (Cache Rule „Bilder je Format getrennt cachen“, SOL-126) für alle Seiten aus, ohne das HTML zu ändern. Das frühere `sf_core_images.php` (`<picture>`-Wrapper) ist deshalb entfernt, siehe [Bilder](#bilder).
+AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_delivery-v2.conf` in `sf-server-config`, Auswahl über den `Accept`-Header) und Cloudflare (Cache Rule „Bilder je Format getrennt cachen“, SOL-126) für alle Seiten aus, ohne das HTML zu ändern. Das frühere `sf_core_images.php` (`<picture>`-Wrapper) ist deshalb entfernt, siehe [Bilder](#bilder).
 
 ## Inhaltsverzeichnis
 
