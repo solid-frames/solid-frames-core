@@ -38,3 +38,17 @@ Es gibt keinen Einzeltest-Runner: Die beiden Testdateien sind jeweils ein eigens
 - CI-Actions sind per Commit-SHA gepinnt, nicht per Tag.
 - `sf_core_images.php` wurde bewusst entfernt (AVIF/WebP liefern nginx und Cloudflare); nicht wieder einführen.
 - Ausgerollt wird nur ein Commit mit grüner CI.
+
+## Agent skills
+
+### Issue tracker
+
+Issues leben in Linear (Ticketschlüssel `SOL-xxx`), nicht in GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Standard-Vokabular (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context. See `docs/agents/domain.md`.
