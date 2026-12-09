@@ -155,6 +155,8 @@ define( 'SF_MCP_DENY', 'danger/*, bricks/purge-cache' );
 | Fehlende Sicherheitsdatei | Fehlt `sf_route_matches()` (halbes Ausrollen), wird jeder Benutzer mit Eintrag in der Richtlinie abgelehnt. |
 | Ablehnung | `403` mit neutraler Meldung („Nicht erlaubt.“), die nichts über Abilities oder Richtlinie verrät. Pro Ablehnung eine Protokollzeile `sf-mcp: policy abgelehnt user=… ability=…`, nur Benutzer und Name, keine Eingaben. Alles außer sichtbarem ASCII wird zu `?`, Namen werden auf 100 Zeichen gekürzt. Bei Ablehnungen ohne Ability steht dort `(body)`, `(parameter)`, `(methode:…)`, `(konfiguration)`, `(nicht-in-richtlinie)`, `(registry)` oder `(routenpruefung)`. |
 
+Beim Zusammenstellen hilft `tools/mcp-policy-generator.html`: lokal im Browser öffnen, die Ausgabe von `mcp-adapter-discover-abilities` einfügen, pro Benutzer Abilities ankreuzen und den fertigen `define()`-Block kopieren. Die Seite sendet und schreibt nichts, eingetragen wird von Hand.
+
 Nicht Teil dieser Version: Filtern der Ability-Liste (`tools/list` bleibt unverändert), Verwaltungsoberfläche, Aufgehen von `SF_AGENT_USERS` in der Richtlinie.
 
 ### Bilder
