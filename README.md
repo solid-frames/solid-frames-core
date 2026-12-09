@@ -59,7 +59,7 @@ Ein Update funktioniert mit demselben Befehl. Für reproduzierbare Rollouts stat
 
 #### Mehrere Seiten auf einmal
 
-Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt beide Dateien in der angegebenen Version, prüft sie mit `php -l`, zeigt pro Seite den Diff zur vorhandenen Datei und schreibt sie bei `--apply` als Besitzer der Installation. Unveränderte Seiten werden übersprungen. Es legt keine Sicherungskopien an.
+Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt beide Dateien in der angegebenen Version, prüft sie mit `php -l`, zeigt pro Datei den Versionssprung (`1.3.2 -> 1.5.0`) und schreibt sie bei `--apply` als Besitzer der Installation. Unveränderte Seiten werden übersprungen. Den vollständigen Diff gibt es nur, wo die Versionen nichts erklären (gleiche oder unbekannte Version bei abweichendem Inhalt, also vermutlich von Hand geändert), oder mit `SHOW_DIFF=1`. Es legt keine Sicherungskopien an.
 
 ```bash
 git ls-remote https://github.com/solid-frames/solid-frames-core main   # vollständiger Hash von main
