@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # deploy-core-test.sh - SOLID FRAMES
-# Version: 1.4 - Stand 2026-12-02 (nur noch sf_core_security.php, Hinweis auf veraltetes sf_core_images.php)
+# Version: 1.5 - Stand 2026-12-09 (sf_core_security.php und sf_core_mcp_policy.php, Hinweis auf veraltetes sf_core_images.php)
 #
 # Prueft deploy-core.sh gegen nachgebaute WordPress-Installationen in einem
 # Wegwerf-Verzeichnis (SITE_GLOB). Der Download von GitHub wird durch die
@@ -93,6 +93,8 @@ check "Vorschau: Diff angezeigt"               has "+ * Version:"
 check "Vorschau: nichts angelegt"              test ! -e "$MU_A"
 check "Vorschau: alte Datei unveraendert"      grep -q 'Version: 0.9' "$MU_B/sf_core_security.php"
 check "Download vom Commit"                    grep -q "/solid-frames-core/$C/sf_core_security.php$" "$T/urls"
+check "Download der MCP-Richtlinie vom Commit" grep -q "/solid-frames-core/$C/sf_core_mcp_policy.php$" "$T/urls"
+check "Vorschau: a.test MCP-Richtlinie neu"    has "a.test/sf_core_mcp_policy.php (neu)"
 check "Bild-Plugin nicht mehr geladen"         not grep -q "sf_core_images.php" "$T/urls"
 check "Veraltet: gemeldet"                     has "b.test/sf_core_images.php: VERALTET, bitte von Hand entfernen"
 check "Veraltet: Hinweis am Ende"              has "1 veraltete Datei(en) gefunden"
@@ -100,18 +102,19 @@ check "Veraltet: a.test nicht gemeldet"        not has "a.test/sf_core_images.ph
 
 # --- 2. --apply: ausrollen
 run $C --apply
-f=sf_core_security.php
-check "apply: a.test $f wie im Repo"           cmp -s "$REPO/$f" "$MU_A/$f"
-check "apply: b.test $f wie im Repo"           cmp -s "$REPO/$f" "$MU_B/$f"
-check "apply: d.test $f wie im Repo"           cmp -s "$REPO/$f" "$MU_D/$f"
-check "apply: $f Rechte 644"                   test "$(stat -c %a "$MU_A/$f")" = 644
+for f in sf_core_security.php sf_core_mcp_policy.php; do
+    check "apply: a.test $f wie im Repo"       cmp -s "$REPO/$f" "$MU_A/$f"
+    check "apply: b.test $f wie im Repo"       cmp -s "$REPO/$f" "$MU_B/$f"
+    check "apply: d.test $f wie im Repo"       cmp -s "$REPO/$f" "$MU_D/$f"
+    check "apply: $f Rechte 644"               test "$(stat -c %a "$MU_A/$f")" = 644
+done
 check "apply: a.test kein Bild-Plugin"         test ! -e "$MU_A/sf_core_images.php"
 check "apply: veraltete Datei bleibt liegen"   grep -q "// alt" "$MU_B/sf_core_images.php"
 check "apply: meldet ausgerollt"               has "ausgerollt (Besitzer:"
 
 # --- 3. zweiter Lauf: alles aktuell
 run $C --apply
-check "2. Lauf: aktuell"                       test "$(grep -c '(aktuell)' "$T/out")" = 3
+check "2. Lauf: aktuell (3 Seiten, 2 Dateien)" test "$(grep -c '(aktuell)' "$T/out")" = 6
 check "2. Lauf: nichts ausgerollt"             not has "ausgerollt"
 
 # --- 4. anderer Commit landet in der URL
@@ -119,6 +122,7 @@ check "2. Lauf: nichts ausgerollt"             not has "ausgerollt"
 C2=fedcba9876543210fedcba9876543210fedcba98
 run $C2
 check "Ref in der URL"                         grep -q "/solid-frames-core/$C2/sf_core_security.php$" "$T/urls"
+check "Ref in der URL (MCP-Richtlinie)"        grep -q "/solid-frames-core/$C2/sf_core_mcp_policy.php$" "$T/urls"
 
 # --- 5. keine Installation gefunden
 if PATH="$T/bin:$PATH" SITE_GLOB="$T/nichts/*/wp-config.php" bash "$REPO/deploy-core.sh" "$C" > "$T/out" 2>&1; then

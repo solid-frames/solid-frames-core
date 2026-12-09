@@ -8,14 +8,14 @@
 
 # Solid Frames Core
 
-![Version](https://img.shields.io/badge/version-1.3.2-blue)
+![Version](https://img.shields.io/badge/version-1.5.0-blue)
 ![Type](https://img.shields.io/badge/type-MU--Plugin-informational)
 ![PHP](https://img.shields.io/badge/PHP-%3E%3D7.4-777bb4)
 ![WordPress](https://img.shields.io/badge/WordPress-%3E%3D5.5-21759b)
 
-WordPress MU-Plugin (Must-Use) mit globalen Sicherheits- und Performance-Standards für Solid-Frames-Projekte: `sf_core_security.php` (Sicherheit, Hardening, Kommentare, Workflow).
+WordPress MU-Plugin (Must-Use) mit globalen Sicherheits- und Performance-Standards für Solid-Frames-Projekte: `sf_core_security.php` (Sicherheit, Hardening, Kommentare, Workflow) und `sf_core_mcp_policy.php` (Berechtigungen pro MCP-Benutzer). Beide Dateien gehören zusammen und werden immer gemeinsam ausgerollt.
 
-AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_delivery-v2.conf` in `cloudpanel-wp-vhost`, Auswahl über den `Accept`-Header) und Cloudflare (Cache Rule „Bilder je Format getrennt cachen“, SOL-126) für alle Seiten aus, ohne das HTML zu ändern. Das frühere `sf_core_images.php` (`<picture>`-Wrapper) ist deshalb entfernt, siehe [Bilder](#bilder).
+AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_delivery-v2.conf` in `sf-server-config`, Auswahl über den `Accept`-Header) und Cloudflare (Cache Rule „Bilder je Format getrennt cachen“, SOL-126) für alle Seiten aus, ohne das HTML zu ändern. Das frühere `sf_core_images.php` (`<picture>`-Wrapper) ist deshalb entfernt, siehe [Bilder](#bilder).
 
 ## Inhaltsverzeichnis
 
@@ -25,17 +25,19 @@ AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_deliv
 - [Funktionen](#funktionen)
   - [Funktionalität & Workflow](#funktionalität--workflow)
   - [Sicherheit & Hardening](#sicherheit--hardening)
+  - [MCP-Richtlinie](#mcp-richtlinie)
   - [Bilder](#bilder)
   - [Kommentare](#kommentare)
 - [Changelog](#changelog)
 
 ## Installation
 
-Die Datei `sf_core_security.php` in das Verzeichnis `wp-content/mu-plugins/` der WordPress-Installation kopieren.
+Die Dateien `sf_core_security.php` und `sf_core_mcp_policy.php` in das Verzeichnis `wp-content/mu-plugins/` der WordPress-Installation kopieren.
 
 ```
 wp-content/
 └── mu-plugins/
+    ├── sf_core_mcp_policy.php
     └── sf_core_security.php
 ```
 
@@ -47,8 +49,10 @@ MU-Plugins werden automatisch aktiviert, ein manuelles Aktivieren im Plugin-Bere
 
 ```bash
 mkdir -p wp-content/mu-plugins
-curl -fsSL -o wp-content/mu-plugins/sf_core_security.php \
-  "https://raw.githubusercontent.com/solid-frames/solid-frames-core/main/sf_core_security.php"
+for f in sf_core_security.php sf_core_mcp_policy.php; do
+  curl -fsSL -o "wp-content/mu-plugins/$f" \
+    "https://raw.githubusercontent.com/solid-frames/solid-frames-core/main/$f"
+done
 ```
 
 Ein Update funktioniert mit demselben Befehl. Für reproduzierbare Rollouts statt `main` einen Tag oder Commit-Hash in der URL verwenden. Das Repository ist öffentlich, ein Token ist nicht nötig.
@@ -120,6 +124,39 @@ Es gibt keine automatischen Updates, das Plugin wird nur beim Ausrollen aktualis
 | Passwort-Reset-Absicherung | Verrät über `lostpassword_post` nicht, ob ein Benutzername/E-Mail existiert; einheitliche Bestätigungsmeldung unabhängig vom Ergebnis. |
 | Passwort-Richtlinie | Erzwingt mindestens 14 Zeichen (NIST 800-63B: Länge statt erzwungener Komplexität) bei Profiländerungen, Passwort-Resets und Änderungen über die REST-API. |
 
+### MCP-Richtlinie
+
+`sf_core_mcp_policy.php` (SOL-210, SOL-211) legt pro MCP-Benutzer fest, welche Abilities er über `/wp-json/mcp/…` aufrufen darf. MCP-Benutzer ist jeder angemeldete Benutzer, der den MCP-Zugang anspricht, auch ein Mensch mit Login-Cookie; Agent-Benutzer (`SF_AGENT_USERS`) sind ein Sonderfall davon. Die Prüfung läuft als `rest_pre_dispatch`-Filter mit Priorität 6, also nach dem Access-Token (4) und der Application-Password-Prüfung (5) und bevor WordPress die Anfrage ausführt. Sie greift nur auf der MCP-Route und nur für angemeldete Benutzer. Ohne die Konstanten bleibt alles wie bisher.
+
+Konfiguration in der `wp-config.php`:
+
+```php
+// Richtlinie pro MCP-Benutzer (user_login, Groß-/Kleinschreibung egal).
+// 'allow' (Erlaubnisliste) ist Pflicht, 'deny' (Sperrliste) optional.
+define( 'SF_MCP_POLICY', [
+    'agent.example' => [ 'allow' => [ '*' ], 'deny' => [ 'bricks/delete-*' ] ],
+    'kunde.example' => [ 'allow' => [ 'bricks/get-*', 'bricks/create-post' ] ],
+] );
+
+// Globale Sperre für alle MCP-Benutzer, als Array oder kommagetrennte Zeichenkette.
+// Wirkt auch ohne SF_MCP_POLICY.
+define( 'SF_MCP_DENY', 'danger/*, bricks/purge-cache' );
+```
+
+| Regel | Verhalten |
+| --- | --- |
+| Muster | Nur `*` ist Platzhalter und passt auch auf `/` (`bricks/get-*`). Vergleich ohne Beachtung der Groß-/Kleinschreibung. |
+| Reihenfolge | Globale Sperre, dann Sperrliste des Benutzers, dann Erlaubnisliste. Verboten gewinnt immer. |
+| Benutzer ohne Eintrag | Ist `SF_MCP_POLICY` gesetzt, darf ein Benutzer ohne Eintrag auf `/mcp` nichts, auch nicht `tools/list`. Zwei Einträge, die sich nur in der Schreibweise unterscheiden, gelten als kaputt. |
+| Aufrufwege | Geprüft wird der Name der Ability beim direkten Werkzeug (`bricks-create-post`, über die Registry auf `bricks/create-post` zurückgeführt; passen mehrere Abilities, müssen alle erlaubt sein) und der innere `ability_name` von `mcp-adapter-execute-ability`. `mcp-adapter-discover-abilities` und `mcp-adapter-get-ability-info` brauchen keine Erlaubnis (die globale Sperre und die eigene Sperrliste gelten trotzdem). |
+| Methoden | Mit Richtlinie sind `initialize`, `ping`, `tools/list` und `notifications/*` frei, `tools/call` wird geprüft, jede andere Methode ist gesperrt. Ohne Richtlinie (nur `SF_MCP_DENY`) bleiben andere Methoden unberührt. |
+| Batch | Ein Batch wird vollständig geprüft, ein einziger verbotener Aufruf lehnt die ganze Anfrage ab (keine Teilausführung). |
+| Fail closed | Defekter oder leerer Body (`POST`), Nachricht ohne `method`, `tools/call` ohne Namen, `execute-ability` ohne `ability_name`, eine kaputte Konfiguration (Richtlinie kein Array, Eintrag ohne `allow`, Muster kein Text, Sperre weder Array noch Text) oder eine nicht lesbare Registry lehnen die Anfrage ab. `GET`, `HEAD`, `OPTIONS` und `DELETE` tragen keine Aufrufe (`DELETE` weist `sf_core_security.php` mit 405 ab). |
+| Fehlende Sicherheitsdatei | Fehlt `sf_route_matches()` (halbes Ausrollen), wird jeder Benutzer mit Eintrag in der Richtlinie abgelehnt. |
+| Ablehnung | `403` mit neutraler Meldung („Nicht erlaubt.“), die nichts über Abilities oder Richtlinie verrät. Pro Ablehnung eine Protokollzeile `sf-mcp: policy abgelehnt user=… ability=…`, nur Benutzer und Name, keine Eingaben. Alles außer sichtbarem ASCII wird zu `?`, Namen werden auf 100 Zeichen gekürzt. Bei Ablehnungen ohne Ability steht dort `(body)`, `(parameter)`, `(methode:…)`, `(konfiguration)`, `(nicht-in-richtlinie)`, `(registry)` oder `(routenpruefung)`. |
+
+Nicht Teil dieser Version: Filtern der Ability-Liste (`tools/list` bleibt unverändert), Verwaltungsoberfläche, Aufgehen von `SF_AGENT_USERS` in der Richtlinie.
+
 ### Bilder
 
 `sf_core_images.php` gibt es nicht mehr (entfernt 2026-12-02). Es hat `<img>` aus den Uploads in `<picture>` mit `<source>` für `.jpg.avif`/`.jpg.webp` verpackt. Gedacht war das als Ersatz für die Auswahl per `Accept`-Header, weil Cloudflare früher nur eine Fassung pro URL cachte. Seit der Cache Rule mit Vary auf `Accept` (SOL-126) cacht Cloudflare AVIF, WebP und Original getrennt; nginx liefert unter derselben URL das passende Format, auch für CSS-Hintergründe. Der `<picture>`-Wrapper war damit doppelt und hat das HTML verändert (Selektoren wie `.eltern > img` griffen nicht mehr).
@@ -144,11 +181,12 @@ Bei jedem Push und Pull Request prüft GitHub (`.github/workflows/ci.yml`):
 
 - PHP-Syntax des MU-Plugins (PHP 8.3 und 8.5)
 - `tests/access-jwt-test.php`: Prüfung des Access-Tokens mit eigenem Schlüsselpaar (gültig, ohne Header, fremde Signatur, falsche Zielgruppe/Aussteller, abgelaufen, `alg=none`, Schlüsselwechsel, Ausfall des Schlüsselabrufs)
+- `tests/mcp-policy-test.php`: MCP-Richtlinie ohne WordPress, durch den `rest_pre_dispatch`-Filter (direktes Werkzeug und `execute-ability` mit nachgebauter Registry, Sperrliste vor Erlaubnisliste, Benutzer ohne Eintrag, Batch, defekter Body und fehlende Parameter, freie und unbekannte Methoden, mehrdeutige Werkzeugnamen, globale Sperre allein, kaputte Konfiguration, fehlende Routenprüfung und Registry, Logzeile ohne Steuerzeichen; die Konfigurationen laufen als eigene Prozesse)
 - PHPCS mit WordPress-Extra inkl. aller Sicherheitsregeln (`.phpcs.xml.dist`, ohne reine Formatierungsregeln)
 - `deploy-core.sh` mit shellcheck und `tests/deploy-core-test.sh` (nachgebaute Installationen, kein Netz), einmal als normaler Benutzer und einmal als root (dann zusätzlich: Schreiben als Site-Besitzer mit zwei Testbenutzern)
 - Geheimnis-Scan mit gitleaks (Binary per Prüfsumme geprüft)
 
-Die Actions sind per Commit-SHA eingebunden, nicht per Tag. Lokal: `php tests/access-jwt-test.php`, `bash tests/deploy-core-test.sh` (als root mit Besitzer-Test) und `phpcs`.
+Die Actions sind per Commit-SHA eingebunden, nicht per Tag. Lokal: `php tests/access-jwt-test.php`, `php tests/mcp-policy-test.php`, `bash tests/deploy-core-test.sh` (als root mit Besitzer-Test) und `phpcs`.
 
 Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 
@@ -156,6 +194,7 @@ Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 
 | Version | Änderungen |
 | --- | --- |
+| 1.5.0 | SOL-210/SOL-211: Neues MU-Plugin `sf_core_mcp_policy.php` mit Richtlinie pro MCP-Benutzer (`SF_MCP_POLICY`: Erlaubnis- und Sperrliste mit `*`-Mustern) und globaler Sperre (`SF_MCP_DENY`). Jede Anfrage auf `/mcp` wird vor der Ausführung geprüft, ein verbotener Aufruf lehnt die ganze Anfrage mit 403 ab. `deploy-core.sh` rollt beide Dateien aus. |
 | 1.4.0 | SOL-141: Auf `/mcp` prüft WordPress das signierte Token von Cloudflare Access (`SF_ACCESS_TEAM_DOMAIN`, `SF_ACCESS_AUD`). Schließt die Umgehung von Access und WAF per `POST /` mit `rest_route` im Formular. Gemeinsame Routenprüfung `sf_route_matches()`. |
 | Images entfernt | `sf_core_images.php` gelöscht, `deploy-core.sh` rollt nur noch `sf_core_security.php` aus und meldet die alte Datei als `VERALTET`. AVIF/WebP kommen über nginx und die Cloudflare Cache Rule (SOL-126). |
 | Images 1.0.0 | Neue Datei `sf_core_images.php`: AVIF/WebP per `<picture>` statt Content Negotiation im Accept-Header. |
