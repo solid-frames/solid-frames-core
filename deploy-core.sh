@@ -8,7 +8,12 @@
 #   commit   vollstaendiger Commit-Hash (40 Hex-Zeichen). Pflicht: Branches und Tags lassen sich
 #            verschieben, ein vollstaendiger Hash nicht (auch kein Praefix-Treffer aus einem Fork).
 #            Hash von main: git ls-remote https://github.com/solid-frames/solid-frames-core main
-#   --apply  tatsaechlich schreiben; ohne diese Option nur Vorschau mit Diff
+#   --apply  tatsaechlich schreiben; ohne diese Option nur Vorschau
+#
+# Ausgabe pro Datei: bei bekanntem Versionssprung nur eine Zeile ("1.3.2 -> 1.5.0"). Den
+# vollstaendigen Diff gibt es nur, wo er etwas zeigt, was die Versionen nicht erklaeren
+# (gleiche oder unbekannte Version bei abweichendem Inhalt, also vermutlich von Hand
+# geaendert) oder mit SHOW_DIFF=1 ./deploy-core.sh ...
 #
 # Die Installationen werden bei jedem Lauf automatisch gefunden (keine Liste noetig):
 # /home/<benutzer>/htdocs/<domain>/wp-config.php. Anderes Muster per
@@ -141,6 +146,7 @@ for cfg in "${CONFIGS[@]}"; do
   for name in "${FILES[@]}"; do
     src="$TMPDIR_SF/$name"
     dest="$site/wp-content/mu-plugins/$name"
+    new_ver="$(grep -m1 'Version:' "$src" | sed 's/.*Version:[[:space:]]*//' | clean)"
 
     if [ -L "$dest" ]; then
       say "== $site/$name: Symlink, wird beim Ausrollen ersetzt"
@@ -153,9 +159,19 @@ for cfg in "${CONFIGS[@]}"; do
       if [ "$size" -gt "$MAX_READ" ]; then
         say "== $site/$name (vorhanden, $size Bytes: zu gross fuer den Diff, wird ersetzt)"
       else
-        ver="$(read_as "$owner" grep -m1 'Version:' "$dest" | clean || true)"
-        say "== $site/$name (vorhanden: ${ver:-unbekannt})"
-        read_as "$owner" diff -u "$dest" "$src" | clean || true
+        old="$(read_as "$owner" grep -m1 'Version:' "$dest" | sed 's/.*Version:[[:space:]]*//' | clean || true)"
+        if [ -n "$old" ] && [ "$old" != "$new_ver" ] && [ -z "${SHOW_DIFF:-}" ]; then
+          say "== $site/$name: $old -> $new_ver"
+        else
+          if [ -z "$old" ]; then
+            say "== $site/$name (vorhanden: unbekannt)"
+          elif [ "$old" = "$new_ver" ]; then
+            say "== $site/$name (gleiche Version $old, Inhalt weicht ab)"
+          else
+            say "== $site/$name: $old -> $new_ver"
+          fi
+          read_as "$owner" diff -u "$dest" "$src" | clean || true
+        fi
       fi
     else
       say "== $site/$name (neu)"

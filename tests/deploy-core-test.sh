@@ -84,12 +84,14 @@ check "ohne Ref: nichts geladen"               test ! -s "$T/urls"
 run $C
 check "Vorschau: Exit 0"                       test $? = 0
 check "Vorschau: a.test neu"                   has "a.test/sf_core_security.php (neu)"
-check "Vorschau: b.test alte Version erkannt"  has "(vorhanden:  * Version: 0.9[2J)"
+NEW="$(grep -m1 'Version:' "$REPO/sf_core_security.php" | sed 's/.*Version:[[:space:]]*//')"
+check "Vorschau: b.test Versionssprung"        has "b.test/sf_core_security.php: 0.9[2J -> $NEW"
+check "Vorschau: Versionssprung ohne Diff"     not has "- * Version: 0.9"
 check "Vorschau: kein ESC im Terminal"         not grep -q $'\033' "$T/out"
 check "Vorschau: ohne Versionszeile unbekannt" has "d.test/sf_core_security.php (vorhanden: unbekannt)"
 check "Vorschau: kein U+202E im Terminal"      not grep -q $'\xe2\x80\xae' "$T/out"
 check "Vorschau: Umlaute bleiben"              has "Prüfung"
-check "Vorschau: Diff angezeigt"               has "+ * Version:"
+check "Vorschau: Diff bei unbekannter Version" has "+ * Version:"
 check "Vorschau: nichts angelegt"              test ! -e "$MU_A"
 check "Vorschau: alte Datei unveraendert"      grep -q 'Version: 0.9' "$MU_B/sf_core_security.php"
 check "Download vom Commit"                    grep -q "/solid-frames-core/$C/sf_core_security.php$" "$T/urls"
@@ -117,6 +119,19 @@ run $C --apply
 check "2. Lauf: aktuell (3 Seiten, 2 Dateien)" test "$(grep -c '(aktuell)' "$T/out")" = 6
 check "2. Lauf: nichts ausgerollt"             not has "ausgerollt"
 
+# --- 3b. gleiche Version, aber Inhalt von Hand geaendert: Diff wird gezeigt
+echo "// von Hand" >> "$MU_A/sf_core_security.php"
+run $C
+check "Handaenderung: als solche gemeldet"     has "a.test/sf_core_security.php (gleiche Version $NEW, Inhalt weicht ab)"
+check "Handaenderung: Diff gezeigt"            has "-// von Hand"
+# SHOW_DIFF=1 zeigt auch bei Versionssprung den Diff
+printf '<?php\n/**\n * Version: 0.3\n */\n' > "$MU_B/sf_core_security.php"; own "$UB" "$MU_B/sf_core_security.php"
+SHOW_DIFF=1 run $C
+check "SHOW_DIFF: Versionssprung mit Diff"     has "- * Version: 0.3"
+run $C
+check "ohne SHOW_DIFF: Versionssprung ohne Diff" not has "- * Version: 0.3"
+run $C --apply   # wieder alles aktuell
+
 # --- 4. anderer Commit landet in der URL
 : > "$T/urls"
 C2=fedcba9876543210fedcba9876543210fedcba98
@@ -143,7 +158,7 @@ if run $C --apply; then fail=$((fail + 1)); echo "FAIL: Symlink muss Exit != 0 l
 check "Symlink: c uebersprungen"               has "c.test UEBERSPRUNGEN: $T/home/c/htdocs/c.test/wp-content/mu-plugins ist ein Symlink"
 check "Symlink: Hinweis am Ende"               has "1 Installation(en) uebersprungen"
 check "Symlink: b trotzdem aktualisiert"       cmp -s "$REPO/sf_core_security.php" "$MU_B/sf_core_security.php"
-check "Symlink: b nur einmal geschrieben"      test "$(grep -c 'b.test/sf_core_security.php (vorhanden' "$T/out")" = 1
+check "Symlink: b nur einmal geschrieben"      test "$(grep -c 'b.test/sf_core_security.php: 0.1 -> ' "$T/out")" = 1
 rm "$T/home/c/htdocs/c.test/wp-content/mu-plugins"
 
 # --- 7. mu-plugins ausserhalb der Installation (Link weiter oben im Pfad)

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>MCP-Richtlinie: Generator</title>
+<style>
+  :root { color-scheme: light dark; --b: #8886; --mut: #888; }
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 62rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; margin-top: 2rem; }
+  textarea, input[type=text] { width: 100%; box-sizing: border-box; font: 14px ui-monospace, monospace; padding: .4rem; }
+  textarea { min-height: 6rem; }
+  .card { border: 1px solid var(--b); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+  .row { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: .1rem .8rem; margin: .5rem 0; max-height: 14rem; overflow: auto; }
+  .grid label { font: 13px ui-monospace, monospace; }
+  .group { grid-column: 1 / -1; margin-top: .5rem; font-weight: 600; }
+  .mut { color: var(--mut); font-size: .9em; }
+  .warn { color: #c60; } .err { color: #c22; font-weight: 600; }
+  button { font: inherit; padding: .35rem .8rem; cursor: pointer; }
+  pre { border: 1px solid var(--b); border-radius: 8px; padding: 1rem; overflow: auto; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>MCP-Richtlinie: Generator</h1>
+<p class="mut">Erzeugt die <code>define()</code>-Blöcke für <code>sf_core_mcp_policy.php</code> (Core 1.5.0). Die Seite läuft nur lokal im Browser, sendet nichts und schreibt nichts. Das Ergebnis trägst du selbst in die <code>wp-config.php</code> der Seite ein.</p>
+
+<h2>1. Abilities der Seite</h2>
+<p class="mut">Ausgabe von <code>mcp-adapter-discover-abilities</code> hier einfügen (JSON oder Text). Erkannt werden Namen der Form <code>gruppe/name</code>. Du kannst auch ohne Liste arbeiten und unten Muster von Hand eintragen.</p>
+<textarea id="src" spellcheck="false" placeholder='{"abilities":[{"name":"bricks/create-post"}, …]}'></textarea>
+<p><button id="parse">Abilities übernehmen</button> <span id="found" class="mut"></span></p>
+
+<h2>2. Benutzer</h2>
+<div id="users"></div>
+<p><button id="add">+ Benutzer</button></p>
+
+<h2>3. Globale Sperre (für alle MCP-Benutzer)</h2>
+<input type="text" id="gdeny" placeholder="z. B. danger/*, bricks/purge-cache" spellcheck="false">
+
+<h2>4. Ergebnis</h2>
+<div id="msgs"></div>
+<pre id="out">// noch nichts konfiguriert</pre>
+<p><button id="copy">In die Zwischenablage kopieren</button> <span id="copied" class="mut"></span></p>
+
+<script>
+(function () {
+  'use strict';
+  var abilities = [];
+  var users = [];
+  var $ = function (id) { return document.getElementById(id); };
+
+  function el(tag, props, kids) {
+    var e = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) { e[k] = props[k]; });
+    (kids || []).forEach(function (c) { e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+
+  // Namen der Form gruppe/name aus beliebigem Text ziehen (JSON, Zeilen, Markdown).
+  function parseAbilities(text) {
+    var set = {};
+    (String(text).match(/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)+/g) || []).forEach(function (n) { set[n] = 1; });
+    return Object.keys(set).sort();
+  }
+
+  // Muster aus Text: getrennt durch Komma oder Zeilenumbruch.
+  function patterns(text) {
+    return String(text).split(/[,\n]/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+
+  function phpStr(s) { return "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'"; }
+  function phpList(a) { return '[ ' + a.map(phpStr).join(', ') + ' ]'; }
+  function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
+
+  function newUser() {
+    return { login: '', all: false, picked: {}, extraAllow: '', deny: '' };
+  }
+
+  function renderUsers() {
+    var host = $('users');
+    host.textContent = '';
+    users.forEach(function (u, idx) {
+      var card = el('div', { className: 'card' });
+      var login = el('input', { type: 'text', value: u.login, placeholder: 'user_login (Groß-/Kleinschreibung egal)', spellcheck: false });
+      login.oninput = function () { u.login = login.value; update(); };
+      var del = el('button', { textContent: 'Entfernen' });
+      del.onclick = function () { users.splice(idx, 1); renderUsers(); update(); };
+      card.appendChild(el('div', { className: 'row' }, [el('div', { style: 'flex:1;min-width:14rem' }, [login]), del]));
+
+      var all = el('input', { type: 'checkbox', checked: u.all });
+      all.onchange = function () { u.all = all.checked; update(); };
+      card.appendChild(el('p', {}, [el('label', {}, [all, ' alles erlauben (', el('code', { textContent: '*' }), '), nur die Sperren unten gelten'])]));
+
+      if (abilities.length) {
+        var grid = el('div', { className: 'grid' });
+        var last = null;
+        abilities.forEach(function (n) {
+          var g = n.split('/')[0];
+          if (g !== last) {
+            last = g;
+            var members = abilities.filter(function (x) { return x.split('/')[0] === g; });
+            var gb = el('input', { type: 'checkbox' });
+            gb.onchange = function () {
+              members.forEach(function (m) { if (gb.checked) { u.picked[m] = true; } else { delete u.picked[m]; } });
+              renderUsers(); update();
+            };
+            gb.checked = members.every(function (m) { return u.picked[m]; });
+            grid.appendChild(el('div', { className: 'group' }, [el('label', {}, [gb, ' ' + g + ' (' + members.length + ')'])]));
+          }
+          var cb = el('input', { type: 'checkbox', checked: !!u.picked[n] });
+          cb.onchange = function () { if (cb.checked) { u.picked[n] = true; } else { delete u.picked[n]; } update(); };
+          grid.appendChild(el('label', {}, [cb, ' ' + n]));
+        });
+        card.appendChild(grid);
+      }
+
+      var ea = el('input', { type: 'text', value: u.extraAllow, placeholder: 'weitere erlaubte Muster, z. B. bricks/get-*', spellcheck: false });
+      ea.oninput = function () { u.extraAllow = ea.value; update(); };
+      var dn = el('input', { type: 'text', value: u.deny, placeholder: 'Sperrliste dieses Benutzers (optional), z. B. bricks/delete-*', spellcheck: false });
+      dn.oninput = function () { u.deny = dn.value; update(); };
+      card.appendChild(el('p', {}, [ea]));
+      card.appendChild(el('p', {}, [dn]));
+      host.appendChild(card);
+    });
+  }
+
+  function update() {
+    var msgs = [];
+    var lines = [];
+    var seen = {};
+    var entries = [];
+
+    users.forEach(function (u) {
+      var login = u.login.trim();
+      if (!login) { msgs.push(['err', 'Ein Benutzer hat keinen Login.']); return; }
+      var key = login.toLowerCase();
+      if (seen[key]) { msgs.push(['err', 'Login „' + login + '“ kommt doppelt vor (auch Schreibweisen zählen). Die Richtlinie würde als kaputt abgelehnt.']); return; }
+      seen[key] = true;
+      var allow = u.all ? ['*'] : uniq(Object.keys(u.picked).sort().concat(patterns(u.extraAllow)));
+      var deny = patterns(u.deny);
+      if (!allow.length) { msgs.push(['warn', '„' + login + '“ hat keine Erlaubnis: Er darf nur die freien Methoden (initialize, ping, tools/list), aber keine Ability aufrufen.']); }
+      allow.concat(deny).forEach(function (p) {
+        if (!/^[A-Za-z0-9_*\/.-]+$/.test(p)) { msgs.push(['warn', 'Muster „' + p + '“ enthält ungewöhnliche Zeichen.']); }
+      });
+      if (u.all) { msgs.push(['warn', '„' + login + '“ darf alles außer den Sperren. Besser eine Erlaubnisliste, wenn möglich.']); }
+      entries.push([login, allow, deny]);
+    });
+
+    var gdeny = patterns($('gdeny').value);
+    gdeny.forEach(function (p) {
+      if (!/^[A-Za-z0-9_*\/.-]+$/.test(p)) { msgs.push(['warn', 'Muster „' + p + '“ in der globalen Sperre enthält ungewöhnliche Zeichen.']); }
+    });
+
+    if (entries.length) {
+      lines.push('// Richtlinie pro MCP-Benutzer (sf_core_mcp_policy.php, Core 1.5.0).');
+      lines.push("// Jeder MCP-Benutzer der Seite braucht einen Eintrag, auch der eigene Agent. Ohne Eintrag darf ein Benutzer nichts.");
+      lines.push("define( 'SF_MCP_POLICY', [");
+      entries.forEach(function (e) {
+        var s = '    ' + phpStr(e[0]) + ' => [ ' + "'allow' => " + phpList(e[1]);
+        if (e[2].length) { s += ", 'deny' => " + phpList(e[2]); }
+        lines.push(s + ' ],');
+      });
+      lines.push('] );');
+    }
+    if (gdeny.length) {
+      if (lines.length) { lines.push(''); }
+      lines.push('// Globale Sperre für alle MCP-Benutzer.');
+      lines.push("define( 'SF_MCP_DENY', " + phpList(gdeny) + ' );');
+    }
+    if (entries.length) {
+      msgs.push(['warn', 'Vor dem Eintragen prüfen: Stehen alle MCP-Benutzer dieser Seite (dein Agent, Kunden-Agents, Menschen mit Login) im Block? Wer fehlt, sperrt sich aus.']);
+    }
+
+    $('out').textContent = lines.length ? lines.join('\n') : '// noch nichts konfiguriert';
+    var m = $('msgs');
+    m.textContent = '';
+    msgs.forEach(function (x) { m.appendChild(el('p', { className: x[0] }, [x[1]])); });
+  }
+
+  $('parse').onclick = function () {
+    abilities = parseAbilities($('src').value);
+    $('found').textContent = abilities.length + ' Abilities erkannt';
+    renderUsers(); update();
+  };
+  $('add').onclick = function () { users.push(newUser()); renderUsers(); update(); };
+  $('gdeny').oninput = update;
+  $('copy').onclick = function () {
+    var t = $('out').textContent;
+    var done = function () { $('copied').textContent = 'kopiert'; setTimeout(function () { $('copied').textContent = ''; }, 1500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(done, function () { $('copied').textContent = 'Kopieren nicht möglich, bitte von Hand markieren'; });
+    } else { $('copied').textContent = 'Kopieren nicht möglich, bitte von Hand markieren'; }
+  };
+
+  users.push(newUser());
+  renderUsers(); update();
+}());
+</script>
+</body>
+</html>

@@ -59,7 +59,7 @@ Ein Update funktioniert mit demselben Befehl. Für reproduzierbare Rollouts stat
 
 #### Mehrere Seiten auf einmal
 
-Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt beide Dateien in der angegebenen Version, prüft sie mit `php -l`, zeigt pro Seite den Diff zur vorhandenen Datei und schreibt sie bei `--apply` als Besitzer der Installation. Unveränderte Seiten werden übersprungen. Es legt keine Sicherungskopien an.
+Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt beide Dateien in der angegebenen Version, prüft sie mit `php -l`, zeigt pro Datei den Versionssprung (`1.3.2 -> 1.5.0`) und schreibt sie bei `--apply` als Besitzer der Installation. Unveränderte Seiten werden übersprungen. Den vollständigen Diff gibt es nur, wo die Versionen nichts erklären (gleiche oder unbekannte Version bei abweichendem Inhalt, also vermutlich von Hand geändert), oder mit `SHOW_DIFF=1`. Es legt keine Sicherungskopien an.
 
 ```bash
 git ls-remote https://github.com/solid-frames/solid-frames-core main   # vollständiger Hash von main
@@ -154,6 +154,8 @@ define( 'SF_MCP_DENY', 'danger/*, bricks/purge-cache' );
 | Fail closed | Defekter oder leerer Body (`POST`), Nachricht ohne `method`, `tools/call` ohne Namen, `execute-ability` ohne `ability_name`, eine kaputte Konfiguration (Richtlinie kein Array, Eintrag ohne `allow`, Muster kein Text, Sperre weder Array noch Text) oder eine nicht lesbare Registry lehnen die Anfrage ab. `GET`, `HEAD`, `OPTIONS` und `DELETE` tragen keine Aufrufe (`DELETE` weist `sf_core_security.php` mit 405 ab). |
 | Fehlende Sicherheitsdatei | Fehlt `sf_route_matches()` (halbes Ausrollen), wird jeder Benutzer mit Eintrag in der Richtlinie abgelehnt. |
 | Ablehnung | `403` mit neutraler Meldung („Nicht erlaubt.“), die nichts über Abilities oder Richtlinie verrät. Pro Ablehnung eine Protokollzeile `sf-mcp: policy abgelehnt user=… ability=…`, nur Benutzer und Name, keine Eingaben. Alles außer sichtbarem ASCII wird zu `?`, Namen werden auf 100 Zeichen gekürzt. Bei Ablehnungen ohne Ability steht dort `(body)`, `(parameter)`, `(methode:…)`, `(konfiguration)`, `(nicht-in-richtlinie)`, `(registry)` oder `(routenpruefung)`. |
+
+Beim Zusammenstellen hilft `tools/mcp-policy-generator.html`: lokal im Browser öffnen, die Ausgabe von `mcp-adapter-discover-abilities` einfügen, pro Benutzer Abilities ankreuzen und den fertigen `define()`-Block kopieren. Die Seite sendet und schreibt nichts, eingetragen wird von Hand.
 
 Nicht Teil dieser Version: Filtern der Ability-Liste (`tools/list` bleibt unverändert), Verwaltungsoberfläche, Aufgehen von `SF_AGENT_USERS` in der Richtlinie.
 
