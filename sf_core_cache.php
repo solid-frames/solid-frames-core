@@ -126,6 +126,7 @@ final class SF_Cache {
 		}
 
 		$reasons = implode( ', ', array_keys( self::$reasons ) );
+		$queued  = self::$urls;
 		$urls    = array_keys( self::$urls );
 		$site    = self::$site;
 		$all     = self::$everything;
@@ -162,7 +163,10 @@ final class SF_Cache {
 			}
 		}
 
-		self::log( '[' . $reasons . '] ' . implode( ' | ', $lines ), false );
+		$listed = array_slice( array_keys( $queued ), 0, 10 );
+		$more   = count( $queued ) - count( $listed );
+		$detail = empty( $listed ) ? '' : ' | URLs: ' . implode( ' ', $listed ) . ( $more > 0 ? ' (+' . $more . ')' : '' );
+		self::log( '[' . $reasons . '] ' . implode( ' | ', $lines ) . $detail, false );
 		return $lines;
 	}
 
