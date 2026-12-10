@@ -28,6 +28,7 @@ AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_deliv
   - [MCP-Richtlinie](#mcp-richtlinie)
   - [Bilder](#bilder)
   - [Kommentare](#kommentare)
+- [Cache (Pilot)](#cache-pilot)
 - [Changelog](#changelog)
 
 ## Installation
@@ -190,12 +191,42 @@ Die Actions sind per Commit-SHA eingebunden, nicht per Tag. Lokal: `php tests/ac
 
 Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 
+## Cache (Pilot)
+
+`sf_core_cache.php` leert nach Änderungen erst Varnish, dann Cloudflare (SOL-196). Es ist **noch nicht** in `deploy-core.sh` enthalten und wird zuerst auf einer Pilot-Seite von Hand eingespielt.
+
+**Konfiguration** in der `wp-config.php` der Seite (nie ins Repo):
+
+```php
+define( 'SF_CF_ZONE_ID', '<Zone-ID>' );
+define( 'SF_CF_API_TOKEN', '<Token mit nur "Zone > Cache Purge">' );
+// optional: define( 'SF_CACHE_LOG', true ); // auch Erfolge ins error_log
+```
+
+Ohne diese Konstanten wird nur Varnish geleert. Varnish-Server und Tag-Präfix liest das Plugin aus `~/.varnish-cache/settings.json`, wie das Plugin „CLP Varnish Cache“.
+
+| Änderung | Varnish | Cloudflare |
+| --- | --- | --- |
+| Beitrag, Seite, Bricks-Inhalt, Begriff, Kommentar | ganze Site | geänderte URLs sofort, alle HTML-Seiten über Cache-Tag `sf-html` (höchstens 1× pro Minute, sonst per Cron) |
+| Menü, Bricks-Template, Bricks-Einstellungen, SEO-Einstellungen | ganze Site | alle HTML-Seiten (`sf-html`) |
+| Theme, Plugin, Core, Bricks-Styles, Button „Cache leeren“ | ganze Site | alles |
+
+Das Plugin setzt für Gäste den Header `Cache-Tag: sf-html`, damit Cloudflare nur HTML leeren kann. Fehler stehen mit `[sf-cache]` im PHP-Fehlerprotokoll, der Request läuft immer weiter. Andere Plugins können `do_action( 'sf_cache_purge_site' )` oder `do_action( 'sf_cache_purge_urls', [ $url ] )` aufrufen.
+
+```bash
+wp sf-cache status            # Konfiguration und letzte 20 Purges
+wp sf-cache purge             # ganze Site
+wp sf-cache purge --all       # bei Cloudflare alles
+wp sf-cache purge <url>...    # nur diese URLs
+```
+
 ## Changelog
 
 | Version | Änderungen |
 | --- | --- |
 | 1.5.0 | SOL-210/SOL-211: Neues MU-Plugin `sf_core_mcp_policy.php` mit Richtlinie pro MCP-Benutzer (`SF_MCP_POLICY`: Erlaubnis- und Sperrliste mit `*`-Mustern) und globaler Sperre (`SF_MCP_DENY`). Jede Anfrage auf `/mcp` wird vor der Ausführung geprüft, ein verbotener Aufruf lehnt die ganze Anfrage mit 403 ab. `deploy-core.sh` rollt beide Dateien aus. |
 | 1.4.0 | SOL-141: Auf `/mcp` prüft WordPress das signierte Token von Cloudflare Access (`SF_ACCESS_TEAM_DOMAIN`, `SF_ACCESS_AUD`). Schließt die Umgehung von Access und WAF per `POST /` mit `rest_route` im Formular. Gemeinsame Routenprüfung `sf_route_matches()`. |
+| Cache 0.1.0 | Neue Datei `sf_core_cache.php` (Pilot, noch nicht im Deploy): Cache-Leerung Varnish + Cloudflare (SOL-196). |
 | Images entfernt | `sf_core_images.php` gelöscht, `deploy-core.sh` rollt nur noch `sf_core_security.php` aus und meldet die alte Datei als `VERALTET`. AVIF/WebP kommen über nginx und die Cloudflare Cache Rule (SOL-126). |
 | Images 1.0.0 | Neue Datei `sf_core_images.php`: AVIF/WebP per `<picture>` statt Content Negotiation im Accept-Header. |
 | 1.3.2 | Review 3: `deploy-core.sh` bricht bei ungültigem UTF-8 in Pfaden nicht mehr still ab (Fund H), alle Pfad-Ausgaben laufen durch den Filter. Agent-Benutzer dürfen immer Application Passwords nutzen, auch ohne Eintrag in `SF_APP_PASSWORD_USERS`. |
