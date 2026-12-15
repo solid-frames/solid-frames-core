@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: shellcheck
-        run: shellcheck -S warning deploy-core.sh tests/*.sh
+        run: shellcheck -S warning deploy-core.sh tests/*.sh tools/*.sh
       - name: tests/deploy-core-test.sh
         run: bash tests/deploy-core-test.sh
       - name: tests/deploy-core-test.sh als root (Schreiben per runuser als Site-Besitzer)

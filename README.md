@@ -214,6 +214,8 @@ Ohne diese Konstanten wird nur Varnish geleert. Varnish-Server und Tag-Präfix l
 | Menü, Bricks-Template, Bricks-Einstellungen, SEO-Einstellungen | ganze Site | alle HTML-Seiten (`sf-html`) |
 | Theme, Plugin, Core, Bricks-Styles, Button „Cache leeren“ | ganze Site | alles |
 
+**Konfiguration eintragen:** `tools/sf-cache-setzen.sh` (als root auf dem Server) schreibt Zone-ID und Token als markierten Block in die `wp-config.php` der Seite, prüft Token, Syntax, `wp sf-cache status`, Purge und Header. `--alle` macht das für alle Seiten mit einem Token, `--log-aus <domain>` entfernt `SF_CACHE_LOG` nach dem Test. Das Token wird verdeckt abgefragt und steht nie im Repo, die Zone-IDs sind keine Geheimnisse.
+
 Das Plugin setzt für Gäste den Header `Cache-Tag: sf-html`, damit Cloudflare nur HTML leeren kann. Fehler stehen mit `[sf-cache]` im PHP-Fehlerprotokoll, der Request läuft immer weiter. Andere Plugins können `do_action( 'sf_cache_purge_site' )` oder `do_action( 'sf_cache_purge_urls', [ $url ] )` aufrufen.
 
 ```bash
