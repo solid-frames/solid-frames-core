@@ -13,7 +13,7 @@
 ![PHP](https://img.shields.io/badge/PHP-%3E%3D7.4-777bb4)
 ![WordPress](https://img.shields.io/badge/WordPress-%3E%3D5.5-21759b)
 
-WordPress MU-Plugin (Must-Use) mit globalen Sicherheits- und Performance-Standards für Solid-Frames-Projekte: `sf_core_security.php` (Sicherheit, Hardening, Kommentare, Workflow) und `sf_core_mcp_policy.php` (Berechtigungen pro MCP-Benutzer). Beide Dateien gehören zusammen und werden immer gemeinsam ausgerollt.
+WordPress MU-Plugin (Must-Use) mit globalen Sicherheits- und Performance-Standards für Solid-Frames-Projekte: `sf_core_security.php` (Sicherheit, Hardening, Kommentare, Workflow) und `sf_core_mcp_policy.php` (Berechtigungen pro MCP-Benutzer) und `sf_core_cache.php` (Cache-Leerung Varnish + Cloudflare). Die Dateien werden immer gemeinsam ausgerollt.
 
 AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_delivery-v2.conf` in `sf-server-config`, Auswahl über den `Accept`-Header) und Cloudflare (Cache Rule „Bilder je Format getrennt cachen“, SOL-126) für alle Seiten aus, ohne das HTML zu ändern. Das frühere `sf_core_images.php` (`<picture>`-Wrapper) ist deshalb entfernt, siehe [Bilder](#bilder).
 
@@ -28,16 +28,17 @@ AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_deliv
   - [MCP-Richtlinie](#mcp-richtlinie)
   - [Bilder](#bilder)
   - [Kommentare](#kommentare)
-- [Cache (Pilot)](#cache-pilot)
+- [Cache](#cache)
 - [Changelog](#changelog)
 
 ## Installation
 
-Die Dateien `sf_core_security.php` und `sf_core_mcp_policy.php` in das Verzeichnis `wp-content/mu-plugins/` der WordPress-Installation kopieren.
+Die Dateien `sf_core_security.php`, `sf_core_mcp_policy.php` und `sf_core_cache.php` in das Verzeichnis `wp-content/mu-plugins/` der WordPress-Installation kopieren.
 
 ```
 wp-content/
 └── mu-plugins/
+    ├── sf_core_cache.php
     ├── sf_core_mcp_policy.php
     └── sf_core_security.php
 ```
@@ -50,7 +51,7 @@ MU-Plugins werden automatisch aktiviert, ein manuelles Aktivieren im Plugin-Bere
 
 ```bash
 mkdir -p wp-content/mu-plugins
-for f in sf_core_security.php sf_core_mcp_policy.php; do
+for f in sf_core_security.php sf_core_mcp_policy.php sf_core_cache.php; do
   curl -fsSL -o "wp-content/mu-plugins/$f" \
     "https://raw.githubusercontent.com/solid-frames/solid-frames-core/main/$f"
 done
@@ -60,7 +61,7 @@ Ein Update funktioniert mit demselben Befehl. Für reproduzierbare Rollouts stat
 
 #### Mehrere Seiten auf einmal
 
-Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt beide Dateien in der angegebenen Version, prüft sie mit `php -l`, zeigt pro Datei den Versionssprung (`1.3.2 -> 1.5.0`) und schreibt sie bei `--apply` als Besitzer der Installation. Unveränderte Seiten werden übersprungen. Den vollständigen Diff gibt es nur, wo die Versionen nichts erklären (gleiche oder unbekannte Version bei abweichendem Inhalt, also vermutlich von Hand geändert), oder mit `SHOW_DIFF=1`. Es legt keine Sicherungskopien an.
+Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt die drei Dateien in der angegebenen Version, prüft sie mit `php -l`, zeigt pro Datei den Versionssprung (`1.3.2 -> 1.5.0`) und schreibt sie bei `--apply` als Besitzer der Installation. Unveränderte Seiten werden übersprungen. Den vollständigen Diff gibt es nur, wo die Versionen nichts erklären (gleiche oder unbekannte Version bei abweichendem Inhalt, also vermutlich von Hand geändert), oder mit `SHOW_DIFF=1`. Es legt keine Sicherungskopien an.
 
 ```bash
 git ls-remote https://github.com/solid-frames/solid-frames-core main   # vollständiger Hash von main
@@ -193,9 +194,9 @@ Die Actions sind per Commit-SHA eingebunden, nicht per Tag. Lokal: `php tests/ac
 
 Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 
-## Cache (Pilot)
+## Cache
 
-`sf_core_cache.php` leert nach Änderungen erst Varnish, dann Cloudflare (SOL-196). Es ist **noch nicht** in `deploy-core.sh` enthalten und wird zuerst auf einer Pilot-Seite von Hand eingespielt.
+`sf_core_cache.php` leert nach Änderungen erst Varnish, dann Cloudflare (SOL-196). `deploy-core.sh` rollt es mit aus. Die Cloudflare Cache Rule für HTML wird je Zone erst eingeschaltet, wenn dort das Plugin läuft und `wp sf-cache status` passt; ohne Plugin bliebe ein alter Stand bis zu 4 Stunden am Edge.
 
 **Konfiguration** in der `wp-config.php` der Seite (nie ins Repo):
 
@@ -228,7 +229,7 @@ wp sf-cache purge <url>...    # nur diese URLs
 | --- | --- |
 | 1.5.0 | SOL-210/SOL-211: Neues MU-Plugin `sf_core_mcp_policy.php` mit Richtlinie pro MCP-Benutzer (`SF_MCP_POLICY`: Erlaubnis- und Sperrliste mit `*`-Mustern) und globaler Sperre (`SF_MCP_DENY`). Jede Anfrage auf `/mcp` wird vor der Ausführung geprüft, ein verbotener Aufruf lehnt die ganze Anfrage mit 403 ab. `deploy-core.sh` rollt beide Dateien aus. |
 | 1.4.0 | SOL-141: Auf `/mcp` prüft WordPress das signierte Token von Cloudflare Access (`SF_ACCESS_TEAM_DOMAIN`, `SF_ACCESS_AUD`). Schließt die Umgehung von Access und WAF per `POST /` mit `rest_route` im Formular. Gemeinsame Routenprüfung `sf_route_matches()`. |
-| Cache 0.1.0 | Neue Datei `sf_core_cache.php` (Pilot, noch nicht im Deploy): Cache-Leerung Varnish + Cloudflare (SOL-196). |
+| Cache 0.1.0 | Neue Datei `sf_core_cache.php`: Cache-Leerung Varnish + Cloudflare (SOL-196). `deploy-core.sh` rollt sie mit aus. |
 | Images entfernt | `sf_core_images.php` gelöscht, `deploy-core.sh` rollt nur noch `sf_core_security.php` aus und meldet die alte Datei als `VERALTET`. AVIF/WebP kommen über nginx und die Cloudflare Cache Rule (SOL-126). |
 | Images 1.0.0 | Neue Datei `sf_core_images.php`: AVIF/WebP per `<picture>` statt Content Negotiation im Accept-Header. |
 | 1.3.2 | Review 3: `deploy-core.sh` bricht bei ungültigem UTF-8 in Pfaden nicht mehr still ab (Fund H), alle Pfad-Ausgaben laufen durch den Filter. Agent-Benutzer dürfen immer Application Passwords nutzen, auch ohne Eintrag in `SF_APP_PASSWORD_USERS`. |
