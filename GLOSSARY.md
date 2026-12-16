@@ -31,3 +31,11 @@ _Avoid_: Whitelist
 **Sperrliste**:
 Die Muster von **Abilities**, die ein **MCP-Benutzer** trotz **Erlaubnisliste** nicht aufrufen darf. Sie gewinnt immer.
 _Avoid_: Blacklist
+
+**Eintrag**:
+Ein einzelner Beitrag eines freigegebenen **Eintragstyps**, z. B. eine Fallstudie. Wird über die Abilities `sf/*-entry` gelesen und bearbeitet.
+_Avoid_: Post, Datensatz
+
+**Eintragstyp**:
+Ein WordPress-Inhaltstyp (Post Type), der in `SF_ENTRY_TYPES` freigegeben ist. Nur **Einträge** dieser Typen erreichen die Einträge-Abilities.
+_Avoid_: CPT (im Text), Beitragstyp

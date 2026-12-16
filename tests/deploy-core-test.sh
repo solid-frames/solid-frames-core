@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # deploy-core-test.sh - SOLID FRAMES
-# Version: 1.6 - Stand 2026-12-14 (auch sf_core_cache.php, Hinweis auf veraltetes sf_core_images.php)
+# Version: 1.7 - Stand 2026-12-16 (auch sf_core_entries.php)
 #
 # Prueft deploy-core.sh gegen nachgebaute WordPress-Installationen in einem
 # Wegwerf-Verzeichnis (SITE_GLOB). Der Download von GitHub wird durch die
@@ -97,6 +97,8 @@ check "Vorschau: alte Datei unveraendert"      grep -q 'Version: 0.9' "$MU_B/sf_
 check "Download vom Commit"                    grep -q "/solid-frames-core/$C/sf_core_security.php$" "$T/urls"
 check "Download der MCP-Richtlinie vom Commit" grep -q "/solid-frames-core/$C/sf_core_mcp_policy.php$" "$T/urls"
 check "Vorschau: a.test MCP-Richtlinie neu"    has "a.test/sf_core_mcp_policy.php (neu)"
+check "Download der Eintraege vom Commit"      grep -q "/solid-frames-core/$C/sf_core_entries.php$" "$T/urls"
+check "Vorschau: a.test Eintraege neu"         has "a.test/sf_core_entries.php (neu)"
 check "Download des Cache-Plugins vom Commit"  grep -q "/solid-frames-core/$C/sf_core_cache.php$" "$T/urls"
 check "Vorschau: a.test Cache-Plugin neu"      has "a.test/sf_core_cache.php (neu)"
 check "Bild-Plugin nicht mehr geladen"         not grep -q "sf_core_images.php" "$T/urls"
@@ -106,7 +108,7 @@ check "Veraltet: a.test nicht gemeldet"        not has "a.test/sf_core_images.ph
 
 # --- 2. --apply: ausrollen
 run $C --apply
-for f in sf_core_security.php sf_core_mcp_policy.php sf_core_cache.php; do
+for f in sf_core_security.php sf_core_mcp_policy.php sf_core_entries.php sf_core_cache.php; do
     check "apply: a.test $f wie im Repo"       cmp -s "$REPO/$f" "$MU_A/$f"
     check "apply: b.test $f wie im Repo"       cmp -s "$REPO/$f" "$MU_B/$f"
     check "apply: d.test $f wie im Repo"       cmp -s "$REPO/$f" "$MU_D/$f"
@@ -118,7 +120,7 @@ check "apply: meldet ausgerollt"               has "ausgerollt (Besitzer:"
 
 # --- 3. zweiter Lauf: alles aktuell
 run $C --apply
-check "2. Lauf: aktuell (3 Seiten, 3 Dateien)" test "$(grep -c '(aktuell)' "$T/out")" = 9
+check "2. Lauf: aktuell (3 Seiten, 4 Dateien)" test "$(grep -c '(aktuell)' "$T/out")" = 12
 check "2. Lauf: nichts ausgerollt"             not has "ausgerollt"
 
 # --- 3b. gleiche Version, aber Inhalt von Hand geaendert: Diff wird gezeigt
