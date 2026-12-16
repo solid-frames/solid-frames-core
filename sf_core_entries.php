@@ -86,10 +86,11 @@ function sf_entries_register_abilities() {
 			'additionalProperties' => false,
 		],
 	];
-	$meta = function( $readonly, $destructive ) {
+
+	$meta = function( $is_readonly, $destructive ) {
 		return [
 			'show_in_rest' => true,
-			'annotations'  => [ 'readonly' => $readonly, 'destructive' => $destructive ],
+			'annotations'  => [ 'readonly' => $is_readonly, 'destructive' => $destructive ],
 			'mcp'          => [ 'public' => true ],
 		];
 	};
@@ -281,6 +282,7 @@ function sf_entries_list( $input = null ) {
 		'ignore_sticky_posts' => true,
 		'no_found_rows'       => false,
 	] );
+
 	$items = [];
 	foreach ( $query->posts as $post ) {
 		if ( current_user_can( 'edit_post', $post->ID ) ) {
