@@ -19,7 +19,7 @@ php tests/mcp-policy-test.php               # MCP-Richtlinie (ohne WordPress, st
 php tests/entries-test.php                  # Einträge-Abilities (ohne WordPress, startet die übrigen Konfigurationen selbst)
 SF_TEST_MODE=aus php tests/access-jwt-test.php   # Variante ohne gesetzte Konstanten (auch 'boese-team' möglich)
 phpcs                                       # WordPress-Extra, Konfiguration in .phpcs.xml.dist
-shellcheck -S warning deploy-core.sh tests/*.sh
+shellcheck -S warning deploy-core.sh tests/*.sh tools/*.sh
 bash tests/deploy-core-test.sh              # als normaler Benutzer
 sudo bash tests/deploy-core-test.sh         # als root, zusätzlich Schreiben als Site-Besitzer
 ```
@@ -44,6 +44,7 @@ Es gibt keinen Einzeltest-Runner: Die Testdateien sind jeweils ein eigenständig
 - CI-Actions sind per Commit-SHA gepinnt, nicht per Tag.
 - `sf_core_images.php` wurde bewusst entfernt (AVIF/WebP liefern nginx und Cloudflare); nicht wieder einführen.
 - Ausgerollt wird nur ein Commit mit grüner CI.
+- Agent-Konten: Redakteur plus `manage_options` und `edit_theme_options`, nie Administrator (ADR 0002, `tools/mcp-agent-setup.sh`).
 - Entscheidungen stehen in `docs/adr/`. Keine Verwaltungsoberfläche in WordPress und keine zusätzlichen Rechte-Konstanten, wo eine WordPress-Rolle reicht (ADR 0001).
 
 ## Agent skills

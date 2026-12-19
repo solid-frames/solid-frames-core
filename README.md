@@ -27,6 +27,7 @@ AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_deliv
   - [Sicherheit & Hardening](#sicherheit--hardening)
   - [MCP-Richtlinie](#mcp-richtlinie)
   - [Einträge per MCP](#einträge-per-mcp)
+  - [Rechte der Agent-Konten](#rechte-der-agent-konten)
   - [Bilder](#bilder)
   - [Kommentare](#kommentare)
 - [Cache](#cache)
@@ -213,6 +214,36 @@ wp role create sf_redaktion "Redaktion (MCP)" --clone=author
 wp cap add sf_redaktion edit_others_posts delete_others_posts edit_private_posts read_private_posts
 ```
 
+### Rechte der Agent-Konten
+
+Standard seit 2026-12-19 (SOL-227, [ADR 0002](docs/adr/0002-rechte-der-agent-konten.md)): Agent-Konten sind **Redakteure** mit zwei Zusatzrechten am Benutzer, nie Administratoren.
+
+| Recht | Warum |
+|---|---|
+| Rolle `editor` | Seiten, Beiträge, Medien, Einträge, veröffentlichen |
+| `manage_options` | Bricks: globale Einstellungen, Variablen, CSS neu erzeugen, Aufräumen. Polylang-Übersetzung: seitenweite Läufe |
+| `edit_theme_options` | Bricks: Menüs |
+| `bricks_edit_content` | Bricks-Builder-Stufe (die Abilities oben prüfen WordPress-Rechte, nicht `bricks_full_access`) |
+| `bricks_upload_svg_off`, `bricks_execute_code_off`, `unfiltered_html: false` | gesperrt |
+
+Ohne Administrator-Rolle können Agenten keine Plugins installieren oder aktivieren, keine Themes wechseln, keine Benutzer anlegen und WordPress nicht aktualisieren. Einzelne Abilities, die trotz `manage_options` gesperrt bleiben sollen (z. B. `acf/register-*`), sperrt die [MCP-Richtlinie](#mcp-richtlinie).
+
+Eingerichtet wird das mit `tools/mcp-agent-setup.sh <domain> --apply` (stuft einen Agenten, der noch Administrator ist, auf Redakteur herunter). Von Hand:
+
+```bash
+wp user set-role sf.agent editor
+wp user add-cap sf.agent manage_options
+wp user add-cap sf.agent edit_theme_options
+```
+
+Welche Abilities einem Konto fehlen und warum, zeigt (nur lesen):
+
+```bash
+wp eval --user=sf.agent 'foreach ( wp_get_abilities() as $n => $a ) { $r = $a->check_permissions( null ); if ( is_wp_error( $r ) ) echo $n, "\t", $r->get_error_message(), "\n"; }'
+```
+
+Fehler wegen fehlender Eingaben (`Missing required …`) sind dabei kein Rechteproblem.
+
 ### Bilder
 
 `sf_core_images.php` gibt es nicht mehr (entfernt 2026-12-02). Es hat `<img>` aus den Uploads in `<picture>` mit `<source>` für `.jpg.avif`/`.jpg.webp` verpackt. Gedacht war das als Ersatz für die Auswahl per `Accept`-Header, weil Cloudflare früher nur eine Fassung pro URL cachte. Seit der Cache Rule mit Vary auf `Accept` (SOL-126) cacht Cloudflare AVIF, WebP und Original getrennt; nginx liefert unter derselben URL das passende Format, auch für CSS-Hintergründe. Der `<picture>`-Wrapper war damit doppelt und hat das HTML verändert (Selektoren wie `.eltern > img` griffen nicht mehr).
@@ -280,6 +311,7 @@ wp sf-cache purge <url>...    # nur diese URLs
 
 | Version | Änderungen |
 | --- | --- |
+| Agent-Rechte | SOL-227: Standard für Agent-Konten (Redakteur + `manage_options` + `edit_theme_options`, ADR 0002), `tools/mcp-agent-setup.sh` neu im Repo und richtet das ein. Keine Änderung an den MU-Plugins. |
 | 1.6.1 | SOL-226: `modified_gmt` ist bei neuen Entwürfen nicht mehr `0000-00-00 00:00:00` (WordPress speichert dort keinen GMT-Wert; jetzt Umrechnung aus `post_modified`), damit `expected_modified` direkt nach dem Anlegen passt. `deploy-core.sh` gliedert die Ausgabe in Änderungen, Unverändertes und Hinweise mit Zusammenfassung; Schreibfehler führen zu Exit 1. |
 | 1.6.0 | SOL-224: Neues MU-Plugin `sf_core_entries.php` mit fünf Abilities (`sf/list-entries`, `sf/get-entry`, `sf/create-entry`, `sf/update-entry`, `sf/delete-entry`) für die Inhaltstypen aus `SF_ENTRY_TYPES`, inklusive ACF-Feldern und SEO-Feldern von The SEO Framework. Rechte allein über die WordPress-Rolle (ADR 0001), Löschen nur in den Papierkorb. `deploy-core.sh` rollt die Datei mit aus. |
 | 1.5.0 | SOL-210/SOL-211: Neues MU-Plugin `sf_core_mcp_policy.php` mit Richtlinie pro MCP-Benutzer (`SF_MCP_POLICY`: Erlaubnis- und Sperrliste mit `*`-Mustern) und globaler Sperre (`SF_MCP_DENY`). Jede Anfrage auf `/mcp` wird vor der Ausführung geprüft, ein verbotener Aufruf lehnt die ganze Anfrage mit 403 ab. `deploy-core.sh` rollt beide Dateien aus. |
