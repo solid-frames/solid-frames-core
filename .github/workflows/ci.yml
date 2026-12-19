@@ -45,6 +45,8 @@ jobs:
         run: php tests/access-jwt-test.php
       - name: tests/mcp-policy-test.php (MCP-Richtlinie)
         run: php tests/mcp-policy-test.php
+      - name: tests/entries-test.php (Eintraege-Abilities)
+        run: php tests/entries-test.php
 
   deploy:
     name: deploy-core.sh (Test + shellcheck)

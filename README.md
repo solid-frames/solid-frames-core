@@ -8,12 +8,12 @@
 
 # Solid Frames Core
 
-![Version](https://img.shields.io/badge/version-1.5.0-blue)
+![Version](https://img.shields.io/badge/version-1.6.0-blue)
 ![Type](https://img.shields.io/badge/type-MU--Plugin-informational)
 ![PHP](https://img.shields.io/badge/PHP-%3E%3D7.4-777bb4)
 ![WordPress](https://img.shields.io/badge/WordPress-%3E%3D5.5-21759b)
 
-WordPress MU-Plugin (Must-Use) mit globalen Sicherheits- und Performance-Standards für Solid-Frames-Projekte: `sf_core_security.php` (Sicherheit, Hardening, Kommentare, Workflow) und `sf_core_mcp_policy.php` (Berechtigungen pro MCP-Benutzer) und `sf_core_cache.php` (Cache-Leerung Varnish + Cloudflare). Die Dateien werden immer gemeinsam ausgerollt.
+WordPress MU-Plugin (Must-Use) mit globalen Sicherheits- und Performance-Standards für Solid-Frames-Projekte: `sf_core_security.php` (Sicherheit, Hardening, Kommentare, Workflow) `sf_core_mcp_policy.php` (Berechtigungen pro MCP-Benutzer), `sf_core_entries.php` (Abilities für Einträge freigegebener Inhaltstypen) und `sf_core_cache.php` (Cache-Leerung Varnish + Cloudflare). Die Dateien werden immer gemeinsam ausgerollt.
 
 AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_delivery-v2.conf` in `sf-server-config`, Auswahl über den `Accept`-Header) und Cloudflare (Cache Rule „Bilder je Format getrennt cachen“, SOL-126) für alle Seiten aus, ohne das HTML zu ändern. Das frühere `sf_core_images.php` (`<picture>`-Wrapper) ist deshalb entfernt, siehe [Bilder](#bilder).
 
@@ -26,6 +26,7 @@ AVIF/WebP gehört nicht hierher: Das liefern nginx (Snippet `agency_images_deliv
   - [Funktionalität & Workflow](#funktionalität--workflow)
   - [Sicherheit & Hardening](#sicherheit--hardening)
   - [MCP-Richtlinie](#mcp-richtlinie)
+  - [Einträge per MCP](#einträge-per-mcp)
   - [Bilder](#bilder)
   - [Kommentare](#kommentare)
 - [Cache](#cache)
@@ -161,6 +162,57 @@ Beim Zusammenstellen hilft `tools/mcp-policy-generator.html`: lokal im Browser �
 
 Nicht Teil dieser Version: Filtern der Ability-Liste (`tools/list` bleibt unverändert), Verwaltungsoberfläche, Aufgehen von `SF_AGENT_USERS` in der Richtlinie.
 
+### Einträge per MCP
+
+`sf_core_entries.php` (Core 1.6.0, SOL-224) macht Einträge ausgewählter Inhaltstypen für KI-Agenten bearbeitbar. Gedacht ist es für Inhaltstypen, für die es sonst keine Ability gibt: per Code im Theme oder in einem Plugin registriert, nicht für Bricks aktiviert und nicht in ACF angelegt (dann erzeugt auch ACF 6.8 keine Abilities). Beispiel: Fallstudien, Experten oder Fachartikel als eigene Inhaltstypen.
+
+Konfiguration in der `wp-config.php`, ohne die Konstante registriert das Modul nichts:
+
+```php
+// Slugs der freigegebenen Inhaltstypen, kommagetrennt.
+define( 'SF_ENTRY_TYPES', 'fallstudie,experte' );
+```
+
+| Ability | Was sie tut | Nötiges WordPress-Recht |
+| --- | --- | --- |
+| `sf/list-entries` | Einträge eines Typs auflisten (Suche, Status, Seiten zu höchstens 50), nur bearbeitbare | `edit_posts` des Typs |
+| `sf/get-entry` | Einen Eintrag lesen: Titel, Slug, Inhalt, Auszug, Status, `modified_gmt`, Link, ACF-Felder, SEO-Felder | `edit_post` für den Eintrag |
+| `sf/create-entry` | Neuen Eintrag anlegen, ohne `status` als Entwurf | `create_posts` des Typs, für `publish`/`private` zusätzlich `publish_posts` |
+| `sf/update-entry` | Titel, Inhalt, Auszug, Status, ACF- und SEO-Felder ändern; nur mitgegebene Werte | `edit_post`, für den Wechsel auf `publish`/`private` zusätzlich `publish_posts` |
+| `sf/delete-entry` | In den Papierkorb verschieben (wiederherstellbar) | `delete_post` für den Eintrag |
+
+| Regel | Verhalten |
+| --- | --- |
+| Rechte | Allein über die WordPress-Rolle des Benutzers, keine eigene Rechte-Konstante (Entscheidung: [ADR 0001](docs/adr/0001-rechte-ueber-wordpress-rollen.md)). Wer zusätzlich einzelne Abilities pro MCP-Benutzer sperren will, nutzt die [MCP-Richtlinie](#mcp-richtlinie). |
+| Freigegebene Typen | Nur Einträge der Typen aus `SF_ENTRY_TYPES`. Einträge anderer Typen (z. B. Seiten) gelten als „nicht gefunden“, genauso Einträge im Papierkorb. Ein freigegebener, aber nicht registrierter Typ wird abgelehnt. |
+| Status | `draft`, `pending`, `publish`, `private`. „Deaktivieren“ heißt: auf `draft` setzen. Geplante Beiträge (`future`) gehen nicht. Bleibt der Status gleich, braucht es kein Recht zum Veröffentlichen. |
+| ACF-Felder | Nur Felder der obersten Ebene aus den Feldgruppen, die ACF dem Typ zuordnet (Layout-Felder wie Tab ausgenommen). Gelesen und geschrieben wird unformatiert (z. B. Bild-ID statt Bild-Array), geschrieben über den Feldschlüssel. Unbekannte Feldnamen lehnen den ganzen Aufruf ab. Ohne ACF ist `fields` leer. |
+| SEO-Felder | Nur mit aktivem The SEO Framework: `title`, `description`, `og_title`, `og_description`, `twitter_title`, `twitter_description`, `canonical` (Metafelder `_genesis_title` usw., siehe [TSF-Doku](https://kb.theseoframework.com/kb/data-stored-in-your-database/)). Leerer Text setzt das Feld zurück auf automatisch. Canonical nur als `http(s)`-Adresse. Robots (`noindex` usw.) und Weiterleitung bleiben bewusst im Backend. Ohne TSF ist `seo` `null` und `seo` im Aufruf wird abgelehnt. |
+| Alles oder nichts | ACF- und SEO-Werte werden geprüft, bevor etwas gespeichert wird. Ein ungültiges Feld lehnt den Aufruf ab, ohne dass Titel oder Inhalt geändert werden. |
+| Gleichzeitiges Bearbeiten | `sf/update-entry` mit `expected_modified` (Wert `modified_gmt` aus `sf/get-entry`) lehnt mit Fehler `sf_entry_conflict` ab, wenn der Eintrag inzwischen geändert wurde. |
+| Inhalt | Läuft durch `wp_insert_post`/`wp_update_post`: ohne das Recht `unfiltered_html` filtert WordPress HTML wie im Editor. |
+| Löschen | Nur Papierkorb. Endgültig löschen und Papierkorb leeren gehen nur im Backend. Ist der Papierkorb abgeschaltet (`EMPTY_TRASH_DAYS` = 0), lehnt `sf/delete-entry` ab, weil WordPress sonst sofort endgültig löschen würde. |
+| Protokoll | Jeder Aufruf per Application Password steht wie jede Ability als `sf-mcp: user=… ability=…` im PHP-Fehlerlog (`sf_core_security.php`). |
+| Registrierung | Die Abilities hängen sich an `wp_abilities_api_init` (WordPress ≥ 6.9) in der Kategorie `sf-entries` und sind für den MCP-Adapter freigegeben (`meta.mcp.public`). Im MCP-Portal heißen die Werkzeuge `sf-list-entries` usw. oder sie laufen über `mcp-adapter-execute-ability`. |
+
+**Rechte für einen Kunden-Benutzer einrichten.** Inhaltstypen, die per Code mit `capability_type => 'post'` registriert sind, nutzen dieselben Rechte wie normale Beiträge. Eine Rolle mit `edit_posts` darf dann auch Blogbeiträge bearbeiten, und zwar über die Abilities anderer Plugins. Zwei Wege, das einzugrenzen:
+
+1. Ein eigener `capability_type` für den Inhaltstyp im Theme (z. B. `'capability_type' => 'fallstudie', 'map_meta_cap' => true`) und eine Rolle, die nur diese Rechte hat (`edit_fallstudies`, `publish_fallstudies` usw.). Das ist die saubere Lösung, ändert aber das Theme.
+2. Ohne Theme-Änderung: die Rolle bekommt die normalen Beitragsrechte, und die [MCP-Richtlinie](#mcp-richtlinie) erlaubt dem Benutzer nur die Einträge-Abilities:
+
+```php
+define( 'SF_MCP_POLICY', [
+    'kunde.example' => [ 'allow' => [ 'sf/*' ] ],
+] );
+```
+
+Eine passende Rolle per WP-CLI (Beispiel für Weg 2, darf eigene und fremde Einträge bearbeiten, veröffentlichen und in den Papierkorb legen):
+
+```bash
+wp role create sf_redaktion "Redaktion (MCP)" --clone=author
+wp cap add sf_redaktion edit_others_posts delete_others_posts edit_private_posts read_private_posts
+```
+
 ### Bilder
 
 `sf_core_images.php` gibt es nicht mehr (entfernt 2026-12-02). Es hat `<img>` aus den Uploads in `<picture>` mit `<source>` für `.jpg.avif`/`.jpg.webp` verpackt. Gedacht war das als Ersatz für die Auswahl per `Accept`-Header, weil Cloudflare früher nur eine Fassung pro URL cachte. Seit der Cache Rule mit Vary auf `Accept` (SOL-126) cacht Cloudflare AVIF, WebP und Original getrennt; nginx liefert unter derselben URL das passende Format, auch für CSS-Hintergründe. Der `<picture>`-Wrapper war damit doppelt und hat das HTML verändert (Selektoren wie `.eltern > img` griffen nicht mehr).
@@ -186,11 +238,12 @@ Bei jedem Push und Pull Request prüft GitHub (`.github/workflows/ci.yml`):
 - PHP-Syntax des MU-Plugins (PHP 8.3 und 8.5)
 - `tests/access-jwt-test.php`: Prüfung des Access-Tokens mit eigenem Schlüsselpaar (gültig, ohne Header, fremde Signatur, falsche Zielgruppe/Aussteller, abgelaufen, `alg=none`, Schlüsselwechsel, Ausfall des Schlüsselabrufs)
 - `tests/mcp-policy-test.php`: MCP-Richtlinie ohne WordPress, durch den `rest_pre_dispatch`-Filter (direktes Werkzeug und `execute-ability` mit nachgebauter Registry, Sperrliste vor Erlaubnisliste, Benutzer ohne Eintrag, Batch, defekter Body und fehlende Parameter, freie und unbekannte Methoden, mehrdeutige Werkzeugnamen, globale Sperre allein, kaputte Konfiguration, fehlende Routenprüfung und Registry, Logzeile ohne Steuerzeichen; die Konfigurationen laufen als eigene Prozesse)
+- `tests/entries-test.php`: Einträge-Abilities ohne WordPress mit nachgebauten Beiträgen, Rechten, ACF und SEO Framework (Registrierung, Rechte pro Typ und Eintrag, Veröffentlichen nur mit `publish_posts`, nicht freigegebene Typen und Papierkorb, unbekannte ACF- und SEO-Felder, alles oder nichts, Konflikt über `expected_modified`, Canonical nur `http(s)`, Löschen nur in den Papierkorb; die Konfigurationen ohne Konstante, mit kaputter Konstante, ohne Papierkorb und ohne SEO Framework laufen als eigene Prozesse)
 - PHPCS mit WordPress-Extra inkl. aller Sicherheitsregeln (`.phpcs.xml.dist`, ohne reine Formatierungsregeln)
 - `deploy-core.sh` mit shellcheck und `tests/deploy-core-test.sh` (nachgebaute Installationen, kein Netz), einmal als normaler Benutzer und einmal als root (dann zusätzlich: Schreiben als Site-Besitzer mit zwei Testbenutzern)
 - Geheimnis-Scan mit gitleaks (Binary per Prüfsumme geprüft)
 
-Die Actions sind per Commit-SHA eingebunden, nicht per Tag. Lokal: `php tests/access-jwt-test.php`, `php tests/mcp-policy-test.php`, `bash tests/deploy-core-test.sh` (als root mit Besitzer-Test) und `phpcs`.
+Die Actions sind per Commit-SHA eingebunden, nicht per Tag. Lokal: `php tests/access-jwt-test.php`, `php tests/mcp-policy-test.php`, `php tests/entries-test.php`, `bash tests/deploy-core-test.sh` (als root mit Besitzer-Test) und `phpcs`.
 
 Zeigt GitHub beim auszurollenden Commit einen roten Haken, nicht ausrollen.
 
@@ -227,6 +280,7 @@ wp sf-cache purge <url>...    # nur diese URLs
 
 | Version | Änderungen |
 | --- | --- |
+| 1.6.0 | SOL-224: Neues MU-Plugin `sf_core_entries.php` mit fünf Abilities (`sf/list-entries`, `sf/get-entry`, `sf/create-entry`, `sf/update-entry`, `sf/delete-entry`) für die Inhaltstypen aus `SF_ENTRY_TYPES`, inklusive ACF-Feldern und SEO-Feldern von The SEO Framework. Rechte allein über die WordPress-Rolle (ADR 0001), Löschen nur in den Papierkorb. `deploy-core.sh` rollt die Datei mit aus. |
 | 1.5.0 | SOL-210/SOL-211: Neues MU-Plugin `sf_core_mcp_policy.php` mit Richtlinie pro MCP-Benutzer (`SF_MCP_POLICY`: Erlaubnis- und Sperrliste mit `*`-Mustern) und globaler Sperre (`SF_MCP_DENY`). Jede Anfrage auf `/mcp` wird vor der Ausführung geprüft, ein verbotener Aufruf lehnt die ganze Anfrage mit 403 ab. `deploy-core.sh` rollt beide Dateien aus. |
 | 1.4.0 | SOL-141: Auf `/mcp` prüft WordPress das signierte Token von Cloudflare Access (`SF_ACCESS_TEAM_DOMAIN`, `SF_ACCESS_AUD`). Schließt die Umgehung von Access und WAF per `POST /` mit `rest_route` im Formular. Gemeinsame Routenprüfung `sf_route_matches()`. |
 | Cache 0.1.0 | Neue Datei `sf_core_cache.php`: Cache-Leerung Varnish + Cloudflare (SOL-196). `deploy-core.sh` rollt sie mit aus. |
