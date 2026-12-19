@@ -69,7 +69,8 @@ run() { PATH="$T/bin:$PATH" SITE_GLOB="$T/home/*/htdocs/*/wp-config.php" bash "$
 has() { grep -qF -- "$1" "$T/out"; }
 # Zeilen eines Seitenblocks im Aenderungs-Teil: Kopfzeile "  <Pfad>", danach eingerueckte Zeilen.
 site_block() { awk -v s="$1" 'BEGIN{on=0} /^=== /{on=0} /^  [^ ]/{on=(substr($0, length($0)-length(s)+1)==s)} on' "$T/out"; }
-site_has() { site_block "$1" | grep -qF -- "$2"; }
+# Kein grep -q: es beendet sich beim ersten Treffer, awk bekaeme SIGPIPE und pipefail meldet einen Fehler.
+site_has() { local b; b="$(site_block "$1")"; grep -qF -- "$2" <<<"$b"; }
 MU_A="$T/home/a/htdocs/a.test/wp-content/mu-plugins"
 MU_B="$T/home/b/htdocs/b.test/wp-content/mu-plugins"
 MU_D="$T/home/d/htdocs/d.test/wp-content/mu-plugins"
@@ -139,7 +140,7 @@ check "Trennung: Bloecke vorhanden"            has "=== AENDERUNGEN"
 check "Trennung: Bloecke vorhanden (Bestand)"  has "=== UNVERAENDERT"
 check "Trennung: a.test nur eine Aenderung"    test "$(site_block a.test | grep -c '^   [~+] ')" = 1
 check "Trennung: Bestand von a.test ohne security" test "$(unch | awk '/a.test$/{f=1;next} /^  [^ ]/{f=0} f' | grep -c 'sf_core_security.php')" = 0
-check "Trennung: Bestand von a.test mit 3 Dateien" unch | awk '/a.test$/{f=1;next} /^  [^ ]/{f=0} f' | grep -qF "sf_core_mcp_policy.php, sf_core_entries.php, sf_core_cache.php"
+check "Trennung: Bestand von a.test mit 3 Dateien" grep -qF "sf_core_mcp_policy.php, sf_core_entries.php, sf_core_cache.php" <<<"$(unch | awk '/a.test$/{f=1;next} /^  [^ ]/{f=0} f')"
 check "Trennung: Zusammenfassung Aenderung"    has "1 Datei(en) geaendert auf 1 Seite(n) (Vorschau, nichts geschrieben)"
 # SHOW_DIFF=1 zeigt auch bei Versionssprung den Diff
 printf '<?php\n/**\n * Version: 0.3\n */\n' > "$MU_B/sf_core_security.php"; own "$UB" "$MU_B/sf_core_security.php"

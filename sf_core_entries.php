@@ -358,7 +358,7 @@ function sf_entries_update( $input = null ) {
 	if ( is_wp_error( $post ) ) {
 		return $post;
 	}
-	if ( isset( $input['expected_modified'] ) && (string) $input['expected_modified'] !== sf_entries_modified( $post ) ) {
+	if ( isset( $input['expected_modified'] ) && sf_entries_modified( $post ) !== (string) $input['expected_modified'] ) {
 		return new WP_Error( 'sf_entry_conflict', 'Der Eintrag wurde inzwischen geaendert. Bitte neu lesen.', [ 'status' => 409 ] );
 	}
 	$checked = sf_entries_check_extras( $post->post_type, $input );
