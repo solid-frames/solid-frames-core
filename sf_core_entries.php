@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Solid Frames Core Eintraege
  * Description: Abilities zum Lesen, Anlegen, Aendern und Loeschen von Eintraegen ausgewaehlter Inhaltstypen (inkl. ACF-Felder und SEO-Felder von The SEO Framework).
- * Version: 1.6.0
+ * Version: 1.6.1
  * Author: Solid Frames
  *
  * Gehoert zu sf_core_security.php und wird zusammen mit ihr ausgerollt.
@@ -290,7 +290,7 @@ function sf_entries_list( $input = null ) {
 				'id'           => (int) $post->ID,
 				'title'        => (string) $post->post_title,
 				'status'       => (string) $post->post_status,
-				'modified_gmt' => (string) $post->post_modified_gmt,
+				'modified_gmt' => sf_entries_modified( $post ),
 				'link'         => (string) get_permalink( $post ),
 			];
 		}
@@ -337,12 +337,28 @@ function sf_entries_create( $input = null ) {
 	return sf_entries_output( get_post( $id ) );
 }
 
+/**
+ * Zeitpunkt der letzten Aenderung in GMT. WordPress speichert bei neuen Entwuerfen
+ * post_modified_gmt als 0000-00-00 00:00:00 (wie post_date_gmt); dann wird aus post_modified
+ * (Ortszeit) umgerechnet. Gleicher Wert in Lesen, Auflisten und Konfliktpruefung.
+ */
+function sf_entries_modified( $post ) {
+	$gmt = (string) $post->post_modified_gmt;
+	if ( '' === $gmt || 0 === strpos( $gmt, '0000-00-00' ) ) {
+		$local = (string) ( $post->post_modified ?? '' );
+		if ( '' !== $local && 0 !== strpos( $local, '0000-00-00' ) ) {
+			return (string) get_gmt_from_date( $local );
+		}
+	}
+	return $gmt;
+}
+
 function sf_entries_update( $input = null ) {
 	$post = sf_entries_post( $input );
 	if ( is_wp_error( $post ) ) {
 		return $post;
 	}
-	if ( isset( $input['expected_modified'] ) && (string) $input['expected_modified'] !== (string) $post->post_modified_gmt ) {
+	if ( isset( $input['expected_modified'] ) && sf_entries_modified( $post ) !== (string) $input['expected_modified'] ) {
 		return new WP_Error( 'sf_entry_conflict', 'Der Eintrag wurde inzwischen geaendert. Bitte neu lesen.', [ 'status' => 409 ] );
 	}
 	$checked = sf_entries_check_extras( $post->post_type, $input );
@@ -476,7 +492,7 @@ function sf_entries_output( $post ) {
 		'status'       => (string) $post->post_status,
 		'content'      => (string) $post->post_content,
 		'excerpt'      => (string) $post->post_excerpt,
-		'modified_gmt' => (string) $post->post_modified_gmt,
+		'modified_gmt' => sf_entries_modified( $post ),
 		'link'         => (string) get_permalink( $post ),
 		'fields'       => (object) $fields,
 		'seo'          => null === $seo ? null : (object) $seo,

@@ -8,7 +8,7 @@
 
 # Solid Frames Core
 
-![Version](https://img.shields.io/badge/version-1.6.0-blue)
+![Version](https://img.shields.io/badge/version-1.6.1-blue)
 ![Type](https://img.shields.io/badge/type-MU--Plugin-informational)
 ![PHP](https://img.shields.io/badge/PHP-%3E%3D7.4-777bb4)
 ![WordPress](https://img.shields.io/badge/WordPress-%3E%3D5.5-21759b)
@@ -62,7 +62,7 @@ Ein Update funktioniert mit demselben Befehl. Für reproduzierbare Rollouts stat
 
 #### Mehrere Seiten auf einmal
 
-Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt die drei Dateien in der angegebenen Version, prüft sie mit `php -l`, zeigt pro Datei den Versionssprung (`1.3.2 -> 1.5.0`) und schreibt sie bei `--apply` als Besitzer der Installation. Unveränderte Seiten werden übersprungen. Den vollständigen Diff gibt es nur, wo die Versionen nichts erklären (gleiche oder unbekannte Version bei abweichendem Inhalt, also vermutlich von Hand geändert), oder mit `SHOW_DIFF=1`. Es legt keine Sicherungskopien an.
+Für mehrere Installationen auf einem Server liegt das Skript `deploy-core.sh` im Repository. Es findet die Installationen selbst, lädt die drei Dateien in der angegebenen Version, prüft sie mit `php -l`, zeigt pro Datei den Versionssprung (`1.3.2 -> 1.5.0`) und schreibt sie bei `--apply` als Besitzer der Installation. Die Ausgabe ist in getrennte Blöcke gegliedert: `AENDERUNGEN` (pro Seite die Dateien, die sich ändern, mit `+` für neu und `~` für geändert), `UNVERAENDERT` (pro Seite nur die Namen der Dateien, die schon aktuell sind), `HINWEISE` (übersprungene Seiten, veraltete Dateien) und am Ende eine Zusammenfassung. Farben gibt es nur im Terminal und nicht bei `NO_COLOR=1`. Kann eine Datei nicht geschrieben werden, steht `FEHLER` im Block und das Skript endet mit Exit 1. Den vollständigen Diff gibt es nur, wo die Versionen nichts erklären (gleiche oder unbekannte Version bei abweichendem Inhalt, also vermutlich von Hand geändert), oder mit `SHOW_DIFF=1`. Es legt keine Sicherungskopien an.
 
 ```bash
 git ls-remote https://github.com/solid-frames/solid-frames-core main   # vollständiger Hash von main
@@ -164,7 +164,7 @@ Nicht Teil dieser Version: Filtern der Ability-Liste (`tools/list` bleibt unver�
 
 ### Einträge per MCP
 
-`sf_core_entries.php` (Core 1.6.0, SOL-224) macht Einträge ausgewählter Inhaltstypen für KI-Agenten bearbeitbar. Gedacht ist es für Inhaltstypen, für die es sonst keine Ability gibt: per Code im Theme oder in einem Plugin registriert, nicht für Bricks aktiviert und nicht in ACF angelegt (dann erzeugt auch ACF 6.8 keine Abilities). Beispiel: Fallstudien, Experten oder Fachartikel als eigene Inhaltstypen.
+`sf_core_entries.php` (Core 1.6.0, SOL-224; ab 1.6.1 mit Korrektur von `modified_gmt`, SOL-226) macht Einträge ausgewählter Inhaltstypen für KI-Agenten bearbeitbar. Gedacht ist es für Inhaltstypen, für die es sonst keine Ability gibt: per Code im Theme oder in einem Plugin registriert, nicht für Bricks aktiviert und nicht in ACF angelegt (dann erzeugt auch ACF 6.8 keine Abilities). Beispiel: Fallstudien, Experten oder Fachartikel als eigene Inhaltstypen.
 
 Konfiguration in der `wp-config.php`, ohne die Konstante registriert das Modul nichts:
 
@@ -280,6 +280,7 @@ wp sf-cache purge <url>...    # nur diese URLs
 
 | Version | Änderungen |
 | --- | --- |
+| 1.6.1 | SOL-226: `modified_gmt` ist bei neuen Entwürfen nicht mehr `0000-00-00 00:00:00` (WordPress speichert dort keinen GMT-Wert; jetzt Umrechnung aus `post_modified`), damit `expected_modified` direkt nach dem Anlegen passt. `deploy-core.sh` gliedert die Ausgabe in Änderungen, Unverändertes und Hinweise mit Zusammenfassung; Schreibfehler führen zu Exit 1. |
 | 1.6.0 | SOL-224: Neues MU-Plugin `sf_core_entries.php` mit fünf Abilities (`sf/list-entries`, `sf/get-entry`, `sf/create-entry`, `sf/update-entry`, `sf/delete-entry`) für die Inhaltstypen aus `SF_ENTRY_TYPES`, inklusive ACF-Feldern und SEO-Feldern von The SEO Framework. Rechte allein über die WordPress-Rolle (ADR 0001), Löschen nur in den Papierkorb. `deploy-core.sh` rollt die Datei mit aus. |
 | 1.5.0 | SOL-210/SOL-211: Neues MU-Plugin `sf_core_mcp_policy.php` mit Richtlinie pro MCP-Benutzer (`SF_MCP_POLICY`: Erlaubnis- und Sperrliste mit `*`-Mustern) und globaler Sperre (`SF_MCP_DENY`). Jede Anfrage auf `/mcp` wird vor der Ausführung geprüft, ein verbotener Aufruf lehnt die ganze Anfrage mit 403 ab. `deploy-core.sh` rollt beide Dateien aus. |
 | 1.4.0 | SOL-141: Auf `/mcp` prüft WordPress das signierte Token von Cloudflare Access (`SF_ACCESS_TEAM_DOMAIN`, `SF_ACCESS_AUD`). Schließt die Umgehung von Access und WAF per `POST /` mit `rest_route` im Formular. Gemeinsame Routenprüfung `sf_route_matches()`. |

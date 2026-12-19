@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # deploy-core-test.sh - SOLID FRAMES
-# Version: 1.7 - Stand 2026-12-16 (auch sf_core_entries.php)
+# Version: 1.8 - Stand 2026-12-19 (Ausgabe in Bloecken, auch sf_core_entries.php)
 #
 # Prueft deploy-core.sh gegen nachgebaute WordPress-Installationen in einem
 # Wegwerf-Verzeichnis (SITE_GLOB). Der Download von GitHub wird durch die
@@ -67,6 +67,10 @@ check() {
 not() { ! "$@"; }
 run() { PATH="$T/bin:$PATH" SITE_GLOB="$T/home/*/htdocs/*/wp-config.php" bash "$REPO/deploy-core.sh" "$@" > "$T/out" 2>&1; }
 has() { grep -qF -- "$1" "$T/out"; }
+# Zeilen eines Seitenblocks im Aenderungs-Teil: Kopfzeile "  <Pfad>", danach eingerueckte Zeilen.
+site_block() { awk -v s="$1" 'BEGIN{on=0} /^=== /{on=0} /^  [^ ]/{on=(substr($0, length($0)-length(s)+1)==s)} on' "$T/out"; }
+# Kein grep -q: es beendet sich beim ersten Treffer, awk bekaeme SIGPIPE und pipefail meldet einen Fehler.
+site_has() { local b; b="$(site_block "$1")"; grep -qF -- "$2" <<<"$b"; }
 MU_A="$T/home/a/htdocs/a.test/wp-content/mu-plugins"
 MU_B="$T/home/b/htdocs/b.test/wp-content/mu-plugins"
 MU_D="$T/home/d/htdocs/d.test/wp-content/mu-plugins"
@@ -83,12 +87,12 @@ check "ohne Ref: nichts geladen"               test ! -s "$T/urls"
 # --- 1. Vorschau: nichts schreiben
 run $C
 check "Vorschau: Exit 0"                       test $? = 0
-check "Vorschau: a.test neu"                   has "a.test/sf_core_security.php (neu)"
+check "Vorschau: a.test neu"                   site_has a.test "+ sf_core_security.php (neu)"
 NEW="$(grep -m1 'Version:' "$REPO/sf_core_security.php" | sed 's/.*Version:[[:space:]]*//')"
-check "Vorschau: b.test Versionssprung"        has "b.test/sf_core_security.php: 0.9[2J -> $NEW"
+check "Vorschau: b.test Versionssprung"        site_has b.test "~ sf_core_security.php: 0.9[2J -> $NEW"
 check "Vorschau: Versionssprung ohne Diff"     not has "- * Version: 0.9"
 check "Vorschau: kein ESC im Terminal"         not grep -q $'\033' "$T/out"
-check "Vorschau: ohne Versionszeile unbekannt" has "d.test/sf_core_security.php (vorhanden: unbekannt)"
+check "Vorschau: ohne Versionszeile unbekannt" site_has d.test "~ sf_core_security.php (vorhanden: unbekannt)"
 check "Vorschau: kein U+202E im Terminal"      not grep -q $'\xe2\x80\xae' "$T/out"
 check "Vorschau: Umlaute bleiben"              has "Prüfung"
 check "Vorschau: Diff bei unbekannter Version" has "+ * Version:"
@@ -96,11 +100,11 @@ check "Vorschau: nichts angelegt"              test ! -e "$MU_A"
 check "Vorschau: alte Datei unveraendert"      grep -q 'Version: 0.9' "$MU_B/sf_core_security.php"
 check "Download vom Commit"                    grep -q "/solid-frames-core/$C/sf_core_security.php$" "$T/urls"
 check "Download der MCP-Richtlinie vom Commit" grep -q "/solid-frames-core/$C/sf_core_mcp_policy.php$" "$T/urls"
-check "Vorschau: a.test MCP-Richtlinie neu"    has "a.test/sf_core_mcp_policy.php (neu)"
+check "Vorschau: a.test MCP-Richtlinie neu"    site_has a.test "+ sf_core_mcp_policy.php (neu)"
 check "Download der Eintraege vom Commit"      grep -q "/solid-frames-core/$C/sf_core_entries.php$" "$T/urls"
-check "Vorschau: a.test Eintraege neu"         has "a.test/sf_core_entries.php (neu)"
+check "Vorschau: a.test Eintraege neu"         site_has a.test "+ sf_core_entries.php (neu)"
 check "Download des Cache-Plugins vom Commit"  grep -q "/solid-frames-core/$C/sf_core_cache.php$" "$T/urls"
-check "Vorschau: a.test Cache-Plugin neu"      has "a.test/sf_core_cache.php (neu)"
+check "Vorschau: a.test Cache-Plugin neu"      site_has a.test "+ sf_core_cache.php (neu)"
 check "Bild-Plugin nicht mehr geladen"         not grep -q "sf_core_images.php" "$T/urls"
 check "Veraltet: gemeldet"                     has "b.test/sf_core_images.php: VERALTET, bitte von Hand entfernen"
 check "Veraltet: Hinweis am Ende"              has "1 veraltete Datei(en) gefunden"
@@ -120,14 +124,24 @@ check "apply: meldet ausgerollt"               has "ausgerollt (Besitzer:"
 
 # --- 3. zweiter Lauf: alles aktuell
 run $C --apply
-check "2. Lauf: aktuell (3 Seiten, 4 Dateien)" test "$(grep -c '(aktuell)' "$T/out")" = 12
+check "2. Lauf: unveraendert (3 Seiten, 12 Dateien)" has "0 Datei(en) geaendert auf 0 Seite(n)"
+check "2. Lauf: Zusammenfassung zaehlt Bestand"  has "12 Datei(en) unveraendert auf 3 Seite(n)"
+check "2. Lauf: Aenderungsblock leer"          test "$(awk '/^=== AENDERUNGEN/{f=1;next} /^=== /{f=0} f&&NF' "$T/out")" = "  keine"
 check "2. Lauf: nichts ausgerollt"             not has "ausgerollt"
 
 # --- 3b. gleiche Version, aber Inhalt von Hand geaendert: Diff wird gezeigt
 echo "// von Hand" >> "$MU_A/sf_core_security.php"
 run $C
-check "Handaenderung: als solche gemeldet"     has "a.test/sf_core_security.php (gleiche Version $NEW, Inhalt weicht ab)"
+check "Handaenderung: als solche gemeldet"     site_has a.test "~ sf_core_security.php (gleiche Version $NEW, Inhalt weicht ab)"
 check "Handaenderung: Diff gezeigt"            has "-// von Hand"
+# Gemischte Seite: die geaenderte Datei steht nur im Aenderungsblock, die drei anderen nur bei UNVERAENDERT
+unch() { awk '/^=== UNVERAENDERT/{f=1;next} /^=== /{f=0} f' "$T/out"; }
+check "Trennung: Bloecke vorhanden"            has "=== AENDERUNGEN"
+check "Trennung: Bloecke vorhanden (Bestand)"  has "=== UNVERAENDERT"
+check "Trennung: a.test nur eine Aenderung"    test "$(site_block a.test | grep -c '^   [~+] ')" = 1
+check "Trennung: Bestand von a.test ohne security" test "$(unch | awk '/a.test$/{f=1;next} /^  [^ ]/{f=0} f' | grep -c 'sf_core_security.php')" = 0
+check "Trennung: Bestand von a.test mit 3 Dateien" grep -qF "sf_core_mcp_policy.php, sf_core_entries.php, sf_core_cache.php" <<<"$(unch | awk '/a.test$/{f=1;next} /^  [^ ]/{f=0} f')"
+check "Trennung: Zusammenfassung Aenderung"    has "1 Datei(en) geaendert auf 1 Seite(n) (Vorschau, nichts geschrieben)"
 # SHOW_DIFF=1 zeigt auch bei Versionssprung den Diff
 printf '<?php\n/**\n * Version: 0.3\n */\n' > "$MU_B/sf_core_security.php"; own "$UB" "$MU_B/sf_core_security.php"
 SHOW_DIFF=1 run $C
@@ -163,7 +177,7 @@ if run $C --apply; then fail=$((fail + 1)); echo "FAIL: Symlink muss Exit != 0 l
 check "Symlink: c uebersprungen"               has "c.test UEBERSPRUNGEN: $T/home/c/htdocs/c.test/wp-content/mu-plugins ist ein Symlink"
 check "Symlink: Hinweis am Ende"               has "1 Installation(en) uebersprungen"
 check "Symlink: b trotzdem aktualisiert"       cmp -s "$REPO/sf_core_security.php" "$MU_B/sf_core_security.php"
-check "Symlink: b nur einmal geschrieben"      test "$(grep -c 'b.test/sf_core_security.php: 0.1 -> ' "$T/out")" = 1
+check "Symlink: b nur einmal geschrieben"      test "$(site_block b.test | grep -c 'sf_core_security.php: 0.1 -> ')" = 1
 rm "$T/home/c/htdocs/c.test/wp-content/mu-plugins"
 
 # --- 7. mu-plugins ausserhalb der Installation (Link weiter oben im Pfad)
@@ -194,7 +208,7 @@ check "Latin-1: Seite mit ? ausgegeben"        has "caf?.test UEBERSPRUNGEN"
 check "Latin-1: Seiten danach aktualisiert"    cmp -s "$REPO/sf_core_security.php" "$MU_B/sf_core_security.php"
 check "Steuerzeichen-Pfad: neu ausgerollt"     test -f "$EV/wp-content/mu-plugins/sf_core_security.php"
 check "Steuerzeichen-Pfad: kein ESC"           not grep -q $'\033' "$T/out"
-check "Steuerzeichen-Pfad: lesbar ausgegeben"  has "e[2Jvil.test/sf_core_security.php (neu)"
+check "Steuerzeichen-Pfad: lesbar ausgegeben"  site_has "e[2Jvil.test" "+ sf_core_security.php (neu)"
 rm -rf "$L1" "$EV"
 
 # --- 8. Nur als root: Schreiben als Besitzer der Installation per runuser
