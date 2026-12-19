@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests fuer das Eintraege-Modul (Core 1.6.0, sf_core_entries.php).
+ * Tests fuer das Eintraege-Modul (Core 1.6.1, sf_core_entries.php).
  *
  * Laeuft ohne WordPress: die benoetigten WordPress-, ACF- und SEO-Framework-Funktionen
  * sind unten nachgebaut (Beitraege, Metafelder und Rechte im Speicher). Geprueft wird
@@ -92,6 +92,8 @@ function current_user_can( $cap, $id = null ) {
 function get_post( $id ) { return $GLOBALS['posts'][ (int) $id ] ?? null; }
 function get_permalink( $post ) { return 'https://example.test/?p=' . $post->ID; }
 function wp_slash( $v ) { return $v; }
+// Ortszeit = GMT + 1 Stunde (wie Berlin im Winter), nur fuer den Test.
+function get_gmt_from_date( $d ) { return gmdate( 'Y-m-d H:i:s', strtotime( $d . ' UTC' ) - 3600 ); }
 function sanitize_title( $t ) { return strtolower( trim( preg_replace( '/[^a-z0-9]+/i', '-', $t ), '-' ) ); }
 function sanitize_text_field( $t ) { return trim( strip_tags( $t ) ); }
 function sanitize_key( $k ) { return preg_replace( '/[^a-z0-9_\-]/', '', strtolower( $k ) ); }
@@ -101,7 +103,7 @@ function esc_url_raw( $url, $protocols ) {
 }
 function wp_insert_post( $data, $wp_error ) {
 	$id = $GLOBALS['next_id']++;
-	$GLOBALS['posts'][ $id ] = (object) array_merge( [ 'ID' => $id, 'post_name' => sanitize_title( $data['post_title'] ), 'post_content' => '', 'post_excerpt' => '', 'post_modified_gmt' => '2026-12-16 10:00:00' ], $data );
+	$GLOBALS['posts'][ $id ] = (object) array_merge( [ 'ID' => $id, 'post_name' => sanitize_title( $data['post_title'] ), 'post_content' => '', 'post_excerpt' => '', 'post_modified' => '2026-12-16 11:00:00', 'post_modified_gmt' => '0000-00-00 00:00:00' ], $data );
 	return $id;
 }
 function wp_update_post( $data, $wp_error ) {
@@ -239,6 +241,11 @@ check( 'Anlegen: ACF ueber Feldschluessel', 'Neu AG' === ( $GLOBALS['acf'][ $new
 check( 'Anlegen: SEO bereinigt', 'Kurz' === ( $GLOBALS['meta'][ $new ]['_genesis_description'] ?? null ) );
 $r = run( 'sf/create-entry', [ 'type' => 'experte', 'title' => 'Sofort online', 'status' => 'publish', 'slug' => 'Mein Slug!' ] );
 check( 'Anlegen: veroeffentlicht mit Slug', is_array( $r ) && 'publish' === $r['status'] && 'mein-slug' === $r['slug'] );
+check( 'Anlegen: modified_gmt nie 0000', is_array( $r ) && '2026-12-16 10:00:00' === $r['modified_gmt'] );
+$new_id = is_array( $r ) ? $r['id'] : 0;
+$g = run( 'sf/get-entry', [ 'id' => $new_id ] );
+check( 'Lesen nach Anlegen: gleicher modified_gmt', is_array( $g ) && '2026-12-16 10:00:00' === $g['modified_gmt'] );
+check( 'Aendern direkt nach Anlegen: expected_modified passt', is_array( run( 'sf/update-entry', [ 'id' => $new_id, 'expected_modified' => '2026-12-16 10:00:00', 'title' => 'z' ] ) ) );
 check( 'Anlegen: Typ nicht freigegeben', err( run( 'sf/create-entry', [ 'type' => 'page', 'title' => 'x' ] ), 'sf_entry_type' ) );
 $count = count( $GLOBALS['posts'] );
 check( 'Anlegen: unbekanntes Feld abgelehnt', err( run( 'sf/create-entry', [ 'type' => 'fallbeispiel', 'title' => 'x', 'fields' => [ 'geheim' => 1 ] ] ), 'sf_entry_field' ) );

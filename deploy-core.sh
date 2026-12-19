@@ -11,6 +11,9 @@
 #            Hash von main: git ls-remote https://github.com/solid-frames/solid-frames-core main
 #   --apply  tatsaechlich schreiben; ohne diese Option nur Vorschau
 #
+# Ausgabe: drei getrennte Bloecke (AENDERUNGEN, UNVERAENDERT, HINWEISE) und eine
+# Zusammenfassung. Farben nur im Terminal, nicht bei NO_COLOR=1.
+#
 # Ausgabe pro Datei: bei bekanntem Versionssprung nur eine Zeile ("1.3.2 -> 1.5.0"). Den
 # vollstaendigen Diff gibt es nur, wo er etwas zeigt, was die Versionen nicht erklaeren
 # (gleiche oder unbekannte Version bei abweichendem Inhalt, also vermutlich von Hand
@@ -102,14 +105,38 @@ CONFIGS=( $SITE_GLOB )
 # Fuer alle lesbar, damit runuser als Site-Besitzer die Dateien kopieren kann (Inhalt ist oeffentlich).
 TMPDIR_SF="$(mktemp -d)"; trap 'rm -rf "$TMPDIR_SF"' EXIT
 chmod 755 "$TMPDIR_SF"
+# Farben nur im Terminal (nicht in Dateien oder Pipes, nicht bei NO_COLOR).
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  C_GRN=$'\033[32m'; C_YEL=$'\033[33m'; C_RED=$'\033[31m'; C_DIM=$'\033[2m'; C_BLD=$'\033[1m'; C_OFF=$'\033[0m'
+else
+  C_GRN=''; C_YEL=''; C_RED=''; C_DIM=''; C_BLD=''; C_OFF=''
+fi
+
+echo "${C_BLD}Dateien in diesem Stand${C_OFF}"
 for name in "${FILES[@]}"; do
   curl -fsSL -o "$TMPDIR_SF/$name" "$BASE_URL/$name"
   chmod 644 "$TMPDIR_SF/$name"
   php -l "$TMPDIR_SF/$name" >/dev/null
-  echo "Ausrollen: $name $(grep -m1 'Version:' "$TMPDIR_SF/$name" | clean)"
+  printf '  %-26s Version %s\n' "$name" "$(grep -m1 'Version:' "$TMPDIR_SF/$name" | sed 's/.*Version:[[:space:]]*//' | clean)"
 done
 
+# Die Ausgabe wird gesammelt und am Ende in drei getrennten Bloecken gezeigt:
+# Aenderungen, Unveraendertes, Hinweise. Texte aus den Installationen laufen durch clean.
+CHG=""; CUR=""; NOTE=""
+n_chg_files=0; n_chg_sites=0; n_cur_files=0; n_cur_sites=0; failed=0
 skipped=0; obsolete=0
+
+# Zeile an einen der drei Puffer haengen: add <CHG|CUR|NOTE> <Farbe> <Text>
+add() {
+  local line
+  line="$(printf '%s' "$3" | clean)"
+  case "$1" in
+    CHG)  CHG+="$2$line$C_OFF"$'\n' ;;
+    CUR)  CUR+="$2$line$C_OFF"$'\n' ;;
+    NOTE) NOTE+="$2$line$C_OFF"$'\n' ;;
+  esac
+}
+
 for cfg in "${CONFIGS[@]}"; do
   site="$(dirname "$cfg")"
 
@@ -125,70 +152,120 @@ for cfg in "${CONFIGS[@]}"; do
     esac
   fi
   if [ -n "$bad" ]; then
-    say "== $site UEBERSPRUNGEN: $bad"
+    add NOTE "$C_RED" "  $site UEBERSPRUNGEN: $bad"
     skipped=$((skipped + 1))
     continue
   fi
 
   owner="$(stat -c %U "$site/wp-config.php")"
   if [ "$owner" = root ] && [ "$(id -u)" -eq 0 ]; then
-    say "== $site UEBERSPRUNGEN: wp-config.php gehoert root"
+    add NOTE "$C_RED" "  $site UEBERSPRUNGEN: wp-config.php gehoert root"
     skipped=$((skipped + 1))
     continue
   fi
 
   for name in "${OBSOLETE[@]}"; do
     if [ -e "$site/wp-content/mu-plugins/$name" ] || [ -L "$site/wp-content/mu-plugins/$name" ]; then
-      say "== $site/$name: VERALTET, bitte von Hand entfernen"
+      add NOTE "$C_YEL" "  $site/$name: VERALTET, bitte von Hand entfernen"
       obsolete=$((obsolete + 1))
     fi
   done
+
+  site_changed=0   # Kopfzeile der Seite im Aenderungsblock schon ausgegeben?
+  cur_names=""     # unveraenderte Dateien dieser Seite
+  chg() {          # Zeile zu dieser Seite im Aenderungsblock
+    if [ "$site_changed" -eq 0 ]; then
+      add CHG "$C_BLD" "  $site"
+      site_changed=1
+      n_chg_sites=$((n_chg_sites + 1))
+    fi
+    add CHG "$1" "$2"
+  }
 
   for name in "${FILES[@]}"; do
     src="$TMPDIR_SF/$name"
     dest="$site/wp-content/mu-plugins/$name"
     new_ver="$(grep -m1 'Version:' "$src" | sed 's/.*Version:[[:space:]]*//' | clean)"
+    diff_out=""
 
     if [ -L "$dest" ]; then
-      say "== $site/$name: Symlink, wird beim Ausrollen ersetzt"
+      line="   ~ $name: Symlink, wird beim Ausrollen ersetzt"; col="$C_YEL"
     elif [ -f "$dest" ]; then
       if read_as "$owner" cmp -s "$dest" "$src"; then
-        say "== $site/$name (aktuell)"
+        cur_names+="${cur_names:+, }$name"
+        n_cur_files=$((n_cur_files + 1))
         continue
       fi
+      col="$C_YEL"
       size="$(stat -c %s "$dest")"
       if [ "$size" -gt "$MAX_READ" ]; then
-        say "== $site/$name (vorhanden, $size Bytes: zu gross fuer den Diff, wird ersetzt)"
+        line="   ~ $name (vorhanden, $size Bytes: zu gross fuer den Diff, wird ersetzt)"
       else
         old="$(read_as "$owner" grep -m1 'Version:' "$dest" | sed 's/.*Version:[[:space:]]*//' | clean || true)"
         if [ -n "$old" ] && [ "$old" != "$new_ver" ] && [ -z "${SHOW_DIFF:-}" ]; then
-          say "== $site/$name: $old -> $new_ver"
+          line="   ~ $name: $old -> $new_ver"
         else
           if [ -z "$old" ]; then
-            say "== $site/$name (vorhanden: unbekannt)"
+            line="   ~ $name (vorhanden: unbekannt)"
           elif [ "$old" = "$new_ver" ]; then
-            say "== $site/$name (gleiche Version $old, Inhalt weicht ab)"
+            line="   ~ $name (gleiche Version $old, Inhalt weicht ab)"
           else
-            say "== $site/$name: $old -> $new_ver"
+            line="   ~ $name: $old -> $new_ver"
           fi
-          read_as "$owner" diff -u "$dest" "$src" | clean || true
+          diff_out="$(read_as "$owner" diff -u "$dest" "$src" | clean | sed 's/^/       /' || true)"
         fi
       fi
     else
-      say "== $site/$name (neu)"
+      line="   + $name (neu)  Version $new_ver"; col="$C_GRN"
+    fi
+
+    chg "$col" "$line"
+    n_chg_files=$((n_chg_files + 1))
+    if [ -n "$diff_out" ]; then
+      add CHG "$C_DIM" "$diff_out"
     fi
 
     if [ "$APPLY" = "--apply" ]; then
-      as_owner "$owner" mkdir -p "$(dirname "$dest")"
-      as_owner "$owner" install -m 644 "$src" "$dest"
-      say "   ausgerollt (Besitzer: $owner)"
+      if as_owner "$owner" mkdir -p "$(dirname "$dest")" && as_owner "$owner" install -m 644 "$src" "$dest"; then
+        add CHG "$C_GRN" "       ausgerollt (Besitzer: $owner)"
+      else
+        add CHG "$C_RED" "       FEHLER beim Schreiben (Besitzer: $owner)"
+        failed=$((failed + 1))
+      fi
     fi
   done
+
+  if [ -n "$cur_names" ]; then
+    add CUR "" "  $site"
+    add CUR "$C_DIM" "   = $cur_names"
+    n_cur_sites=$((n_cur_sites + 1))
+  fi
 done
+
+echo
+echo "${C_BLD}=== AENDERUNGEN ====================================${C_OFF}"
+if [ -n "$CHG" ]; then printf '%s' "$CHG"; else echo "  keine"; fi
+echo
+echo "${C_BLD}=== UNVERAENDERT ===================================${C_OFF}"
+if [ -n "$CUR" ]; then printf '%s' "$CUR"; else echo "  keine"; fi
+if [ -n "$NOTE" ]; then
+  echo
+  echo "${C_BLD}=== HINWEISE =======================================${C_OFF}"
+  printf '%s' "$NOTE"
+fi
+
+echo
+if [ "$APPLY" = "--apply" ]; then mode="geschrieben"; else mode="Vorschau, nichts geschrieben"; fi
+echo "Zusammenfassung: $n_chg_files Datei(en) geaendert auf $n_chg_sites Seite(n) ($mode); $n_cur_files Datei(en) unveraendert auf $n_cur_sites Seite(n)."
 
 if [ "$obsolete" -gt 0 ]; then
   echo
   echo "Hinweis: $obsolete veraltete Datei(en) gefunden (VERALTET oben), bitte von Hand entfernen."
+fi
+if [ "$failed" -gt 0 ]; then
+  echo
+  echo "Fehler: $failed Datei(en) konnten nicht geschrieben werden."
+  exit 1
 fi
 if [ "$skipped" -gt 0 ]; then
   echo
